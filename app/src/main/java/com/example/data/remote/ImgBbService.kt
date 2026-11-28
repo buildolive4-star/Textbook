@@ -73,10 +73,11 @@ object ImgBbService {
             onProgress(0.45f)
             val base64Image = Base64.encodeToString(compressedBytes, Base64.NO_WRAP)
 
+            val cleanName = fileName.substringBeforeLast('.').take(60).ifBlank { "thumb_${System.currentTimeMillis()}" }
             val formBody = FormBody.Builder()
                 .add("key", apiKey)
                 .add("image", base64Image)
-                .add("name", fileName.substringBeforeLast('.').take(60))
+                .add("name", cleanName)
                 .build()
 
             val request = Request.Builder()

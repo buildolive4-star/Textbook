@@ -340,20 +340,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 1B. Auto-Rotating 3-Second Editorial Hero Banner Carousel
-        item {
-            AutoRotatingHeroBannerCarousel(
-                isPaidUser = isPaidUser,
-                liveClassCount = liveClasses.count { it.isLiveNow },
-                onOpenLiveClasses = { onOpenNotesAndVideos(0) },
-                onOpenTestSeries = onOpenPractice,
-                onOpenAiTeacher = onOpenAiTeacher,
-                onOpenPdfNotes = { onOpenNotesAndVideos(2) },
-                onOpenProPlans = onOpenSubscriptions
-            )
-        }
-
-        // 1C. Admin-Pinned 16:9 Live Zoom Classes Carousel (auto-rotates every 3s when >1 item)
+        // 1B. Upper 16:9 Slot: Admin-Pinned Zoom Live Classes Carousel (replaces default hero banner when active)
         if (featuredHomeLiveClasses.isNotEmpty()) {
             item {
                 HomeFeaturedLiveZoomCarousel(
@@ -367,16 +354,16 @@ fun HomeDashboardScreen(
                     }
                 )
             }
-        }
-
-        // 1D. Admin-Pinned 16:9 Featured Video Lectures Carousel (auto-rotates every 3s when >1 item)
-        if (featuredHomeLectures.isNotEmpty()) {
+        } else {
             item {
-                HomeFeaturedLectureCarousel(
-                    featuredLectures = featuredHomeLectures,
-                    onWatchLecture = { lecture ->
-                        activeFeaturedLecture = lecture
-                    }
+                AutoRotatingHeroBannerCarousel(
+                    isPaidUser = isPaidUser,
+                    liveClassCount = liveClasses.count { it.isLiveNow },
+                    onOpenLiveClasses = { onOpenNotesAndVideos(0) },
+                    onOpenTestSeries = onOpenPractice,
+                    onOpenAiTeacher = onOpenAiTeacher,
+                    onOpenPdfNotes = { onOpenNotesAndVideos(2) },
+                    onOpenProPlans = onOpenSubscriptions
                 )
             }
         }
@@ -506,15 +493,26 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 3. Flagship Cosmic "Continue Learning" Hero Card
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("continue_learning_card"),
-                shape = RoundedCornerShape(26.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
-            ) {
+        // 3. Lower 16:9 Slot: Admin-Pinned Video Lectures Carousel (replaces Continue Learning card when active)
+        if (featuredHomeLectures.isNotEmpty()) {
+            item {
+                HomeFeaturedLectureCarousel(
+                    featuredLectures = featuredHomeLectures,
+                    onWatchLecture = { lecture ->
+                        activeFeaturedLecture = lecture
+                    }
+                )
+            }
+        } else {
+            // Flagship Cosmic "Continue Learning" Hero Card
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("continue_learning_card"),
+                    shape = RoundedCornerShape(26.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+                ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -672,6 +670,7 @@ fun HomeDashboardScreen(
                         }
                     }
                 }
+            }
             }
         }
 

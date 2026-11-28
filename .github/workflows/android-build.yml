@@ -58,6 +58,7 @@ jobs:
       - name: Configure debug.keystore and .env
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          IMGBB_API_KEY: ${{ secrets.IMGBB_API_KEY }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
             if printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore 2>/dev/null \
@@ -79,7 +80,15 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
             echo "Generated fallback debug.keystore."
           fi
-          touch .env
+          : > .env
+          if [ -n "$IMGBB_API_KEY" ]; then
+            cleaned_key="$(printf '%s' "$IMGBB_API_KEY" | tr -d '[:space:]')"
+            cleaned_key="${cleaned_key#IMGBB_API_KEY=}"
+            printf 'IMGBB_API_KEY=%s\n' "$cleaned_key" >> .env
+            echo "Configured IMGBB_API_KEY in .env from GitHub Secret."
+          else
+            echo "::warning::IMGBB_API_KEY secret is not set; using .env.example default."
+          fi
 
       - name: Build Debug APK
         run: gradle :app:assembleDebug --no-configuration-cache --console=plain
