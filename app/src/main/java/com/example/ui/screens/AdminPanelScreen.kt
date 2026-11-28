@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +36,8 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonAdd
@@ -100,11 +103,13 @@ import coil.compose.AsyncImage
 import com.example.data.cloudinary.CloudinaryMediaType
 import com.example.data.cloudinary.CloudinaryService
 import com.example.data.firebase.CoAdminSecurity
+import com.example.data.model.Assessment
 import com.example.data.model.CoAdminAccount
 import com.example.data.model.CoAdminSession
 import com.example.data.model.CurriculumCatalog
 import com.example.data.model.LiveClass
 import com.example.data.model.StudyMaterial
+import com.example.data.model.Textbook
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldSecondary
@@ -125,8 +130,11 @@ fun AdminPanelScreen(
     coAdmins: List<CoAdminAccount>,
     liveClasses: List<LiveClass>,
     videoLectures: List<StudyMaterial>,
-    textbookCount: Int,
-    assessmentCount: Int,
+    allStudyMaterials: List<StudyMaterial>,
+    textbooks: List<Textbook>,
+    assessments: List<Assessment>,
+    activeSubjects: List<String>,
+    activeCategories: List<String>,
     onBackToUserPanel: () -> Unit,
     onLockCoAdminSession: () -> Unit,
     onCreateCoAdmin: (name: String, password: String, onDone: () -> Unit) -> Unit,
@@ -134,30 +142,54 @@ fun AdminPanelScreen(
     onPublishLiveClass: (
         title: String, subject: String, classLevel: String, teacherName: String,
         scheduleLabel: String, zoomLink: String, meetingId: String, passcode: String,
-        isLiveNow: Boolean, thumbnailUrl: String, onDone: () -> Unit
+        isLiveNow: Boolean, thumbnailUrl: String, showOnHome: Boolean, onDone: () -> Unit
+    ) -> Unit,
+    onUpdateLiveClass: (
+        liveId: String, title: String, subject: String, classLevel: String, teacherName: String,
+        scheduleLabel: String, zoomLink: String, meetingId: String, passcode: String,
+        isLiveNow: Boolean, thumbnailUrl: String, showOnHome: Boolean, onDone: () -> Unit
     ) -> Unit,
     onToggleLiveClassStatus: (liveId: String, isLiveNow: Boolean) -> Unit,
+    onToggleLiveClassShowOnHome: (liveId: String, showOnHome: Boolean) -> Unit,
     onDeleteLiveClass: (liveId: String) -> Unit,
     onPublishStudyMaterial: (
         title: String, category: String, subject: String, classLevel: String,
         chapterTitle: String, description: String, contentBody: String,
         videoUrl: String, videoDurationMinutes: Int, premiumOnly: Boolean,
-        allowDownload: Boolean, thumbnailUrl: String, onDone: () -> Unit
+        allowDownload: Boolean, thumbnailUrl: String, showOnHome: Boolean, onDone: () -> Unit
     ) -> Unit,
+    onUpdateStudyMaterial: (
+        existing: StudyMaterial, title: String, category: String, subject: String, classLevel: String,
+        chapterTitle: String, description: String, contentBody: String, videoUrl: String,
+        videoDurationMinutes: Int, allowDownload: Boolean, thumbnailUrl: String, showOnHome: Boolean, onDone: () -> Unit
+    ) -> Unit,
+    onToggleStudyMaterialShowOnHome: (item: StudyMaterial, showOnHome: Boolean) -> Unit,
     onDeleteStudyMaterial: (materialId: String) -> Unit,
     onPublishTextbook: (
         title: String, subject: String, classLevel: String, category: String,
         board: String, medium: String, description: String, premiumOnly: Boolean,
         chapterTitle: String, chapterBody: String, coverImageUrl: String, onDone: () -> Unit
     ) -> Unit,
+    onUpdateTextbook: (
+        existing: Textbook, title: String, subject: String, classLevel: String, category: String,
+        board: String, medium: String, description: String, premiumOnly: Boolean, coverImageUrl: String, onDone: () -> Unit
+    ) -> Unit,
+    onDeleteTextbook: (bookId: String) -> Unit,
     onPublishAssessment: (
         title: String, subject: String, classLevel: String, mode: String,
         durationMinutes: Int, prompt: String, options: List<String>,
         correctIndex: Int, explanation: String, onDone: () -> Unit
     ) -> Unit,
+    onUpdateAssessment: (
+        existing: Assessment, title: String, subject: String, classLevel: String,
+        durationMinutes: Int, instructions: String, onDone: () -> Unit
+    ) -> Unit,
+    onDeleteAssessment: (assessmentId: String) -> Unit,
     onPublishAnnouncement: (
         title: String, body: String, category: String, audience: String, onDone: () -> Unit
     ) -> Unit,
+    onSaveSubjects: (List<String>) -> Unit,
+    onSaveCategories: (List<String>) -> Unit,
     onSyncCatalogToCloud: () -> Unit
 ) {
     // Immediate live block screen if Main Admin deleted this account while they are inside Admin Panel
@@ -239,11 +271,17 @@ fun AdminPanelScreen(
             add("Live (Zoom)")
             add("Textbooks")
             add("PDFs, Notes & Quiz")
+            add("Edit All / Subjects")
             if (isMainAdmin) add("Co-Admins")
         }
     }
     var selectedTab by remember { mutableIntStateOf(0) }
     val safeTab = selectedTab.coerceIn(0, tabs.lastIndex)
+
+    var editingLive by remember { mutableStateOf<LiveClass?>(null) }
+    var editingMaterial by remember { mutableStateOf<StudyMaterial?>(null) }
+    var editingBook by remember { mutableStateOf<Textbook?>(null) }
+    var editingAssessment by remember { mutableStateOf<Assessment?>(null) }
 
     Scaffold(
         topBar = {
@@ -309,11 +347,11 @@ fun AdminPanelScreen(
                 ) {
                     AdminStatChip("Lectures", "${videoLectures.size}", ElectricCyan, Modifier.weight(1f))
                     AdminStatChip("Live", "${liveClasses.size}", VividCoral, Modifier.weight(1f))
-                    AdminStatChip("Books", "$textbookCount", EmeraldSecondary, Modifier.weight(1f))
+                    AdminStatChip("Books", "${textbooks.size}", EmeraldSecondary, Modifier.weight(1f))
                     if (isMainAdmin) {
                         AdminStatChip("Co-Admins", "${coAdmins.size}", AmberAccent, Modifier.weight(1f))
                     } else {
-                        AdminStatChip("Tests", "$assessmentCount", AmberAccent, Modifier.weight(1f))
+                        AdminStatChip("Tests", "${assessments.size}", AmberAccent, Modifier.weight(1f))
                     }
                 }
             }
@@ -355,6 +393,7 @@ fun AdminPanelScreen(
                             CloudinaryLectureForm(
                                 cloudName = savedCloudName,
                                 uploadPreset = savedUploadPreset,
+                                subjects = activeSubjects,
                                 onPublish = onPublishStudyMaterial
                             )
                         }
@@ -362,62 +401,117 @@ fun AdminPanelScreen(
                         if (cloudVideos.isNotEmpty()) {
                             item {
                                 Text(
-                                    text = "Published Cloudinary Video Lectures (${cloudVideos.size})",
+                                    text = "Published Video Lectures (${cloudVideos.size})",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                             items(cloudVideos, key = { it.id }) { video ->
-                                val thumb = remember(video.videoUrl) {
-                                    CloudinaryService.deriveVideoThumbnailUrl(video.videoUrl)
+                                val thumb = remember(video.thumbnailUrl, video.videoUrl) {
+                                    if (CoAdminSecurity.isValidHttpsUrl(video.thumbnailUrl)) video.thumbnailUrl
+                                    else CloudinaryService.deriveVideoThumbnailUrl(video.videoUrl)
                                 }
                                 Card(
                                     shape = RoundedCornerShape(18.dp),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (video.showOnHome) EmeraldSecondary.copy(alpha = 0.55f)
+                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+                                    )
                                 ) {
-                                    Row(
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(width = 72.dp, height = 52.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(EmeraldSecondary.copy(alpha = 0.14f)),
-                                            contentAlignment = Alignment.Center
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            if (thumb != null) {
-                                                AsyncImage(
-                                                    model = thumb,
-                                                    contentDescription = video.title,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize()
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(width = 76.dp, height = 52.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(EmeraldSecondary.copy(alpha = 0.14f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (thumb != null) {
+                                                    AsyncImage(
+                                                        model = thumb,
+                                                        contentDescription = video.title,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                } else {
+                                                    Icon(Icons.Filled.PlayCircle, contentDescription = null, tint = EmeraldSecondary)
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = video.title,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    if (video.showOnHome) {
+                                                        Surface(shape = CircleShape, color = EmeraldSecondary.copy(alpha = 0.16f)) {
+                                                            Text(
+                                                                text = "HOME",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                color = EmeraldSecondary,
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Text(
+                                                    text = "${video.subject} • ${video.classLevel} • ${video.videoDurationMinutes}m",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
-                                            } else {
-                                                Icon(Icons.Filled.PlayCircle, contentDescription = null, tint = EmeraldSecondary)
                                             }
                                         }
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(video.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(
-                                                text = "${video.subject} • ${video.classLevel} • ${video.videoDurationMinutes}m",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Text(
-                                                text = video.videoUrl,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = ElectricCyan,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        IconButton(onClick = { onDeleteStudyMaterial(video.id) }) {
-                                            Icon(Icons.Filled.Delete, contentDescription = "Delete lecture", tint = ErrorRed)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = { onToggleStudyMaterialShowOnHome(video, !video.showOnHome) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Home,
+                                                    contentDescription = null,
+                                                    tint = if (video.showOnHome) EmeraldSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = if (video.showOnHome) "Remove Home" else "Show on Home",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            IconButton(onClick = { editingMaterial = video }) {
+                                                Icon(Icons.Filled.Edit, contentDescription = "Edit lecture", tint = NavyPrimary)
+                                            }
+                                            IconButton(onClick = { onDeleteStudyMaterial(video.id) }) {
+                                                Icon(Icons.Filled.Delete, contentDescription = "Delete lecture", tint = ErrorRed)
+                                            }
                                         }
                                     }
                                 }
@@ -428,8 +522,7 @@ fun AdminPanelScreen(
                     1 -> {
                         item {
                             ZoomLiveClassForm(
-                                cloudName = savedCloudName,
-                                uploadPreset = savedUploadPreset,
+                                subjects = activeSubjects,
                                 defaultTeacher = if (isMainAdmin) "Main Admin" else coAdminSession?.coAdminName ?: "Faculty",
                                 onPublish = onPublishLiveClass
                             )
@@ -446,6 +539,8 @@ fun AdminPanelScreen(
                                 AdminLiveClassRow(
                                     live = live,
                                     onToggleLive = { onToggleLiveClassStatus(live.id, !live.isLiveNow) },
+                                    onToggleShowOnHome = { onToggleLiveClassShowOnHome(live.id, !live.showOnHome) },
+                                    onEdit = { editingLive = live },
                                     onDelete = { onDeleteLiveClass(live.id) }
                                 )
                             }
@@ -484,8 +579,8 @@ fun AdminPanelScreen(
                         }
                         item {
                             AdminPublishBookForm(
-                                cloudName = savedCloudName,
-                                uploadPreset = savedUploadPreset,
+                                subjects = activeSubjects,
+                                categories = activeCategories,
                                 onPublish = onPublishTextbook
                             )
                         }
@@ -496,6 +591,7 @@ fun AdminPanelScreen(
                             AdminNotesQuizAlertSection(
                                 cloudName = savedCloudName,
                                 uploadPreset = savedUploadPreset,
+                                subjects = activeSubjects,
                                 onPublishMaterial = onPublishStudyMaterial,
                                 onPublishAssessment = onPublishAssessment,
                                 onPublishAnnouncement = onPublishAnnouncement
@@ -504,6 +600,26 @@ fun AdminPanelScreen(
                     }
 
                     4 -> {
+                        item {
+                            AdminCatalogManagerSection(
+                                activeSubjects = activeSubjects,
+                                activeCategories = activeCategories,
+                                textbooks = textbooks,
+                                studyMaterials = allStudyMaterials,
+                                assessments = assessments,
+                                onSaveSubjects = onSaveSubjects,
+                                onSaveCategories = onSaveCategories,
+                                onEditTextbook = { editingBook = it },
+                                onDeleteTextbook = onDeleteTextbook,
+                                onEditStudyMaterial = { editingMaterial = it },
+                                onDeleteStudyMaterial = onDeleteStudyMaterial,
+                                onEditAssessment = { editingAssessment = it },
+                                onDeleteAssessment = onDeleteAssessment
+                            )
+                        }
+                    }
+
+                    5 -> {
                         if (isMainAdmin) {
                             item {
                                 CreateCoAdminCard(onCreateCoAdmin = onCreateCoAdmin)
@@ -574,6 +690,60 @@ fun AdminPanelScreen(
                 }
             }
         }
+    }
+
+    // Edit Dialogs for Live Classes, Video Lectures / Notes, Textbooks, and Quizzes
+    editingLive?.let { live ->
+        EditLiveClassDialog(
+            live = live,
+            subjects = activeSubjects,
+            onDismiss = { editingLive = null },
+            onSave = { title, subj, cls, teacher, sch, zoom, mid, pc, liveNow, thumb, showHome ->
+                onUpdateLiveClass(live.id, title, subj, cls, teacher, sch, zoom, mid, pc, liveNow, thumb, showHome) {
+                    editingLive = null
+                }
+            }
+        )
+    }
+
+    editingMaterial?.let { mat ->
+        EditStudyMaterialDialog(
+            material = mat,
+            subjects = activeSubjects,
+            onDismiss = { editingMaterial = null },
+            onSave = { title, cat, subj, cls, ch, desc, body, url, mins, allowDl, thumb, showHome ->
+                onUpdateStudyMaterial(mat, title, cat, subj, cls, ch, desc, body, url, mins, allowDl, thumb, showHome) {
+                    editingMaterial = null
+                }
+            }
+        )
+    }
+
+    editingBook?.let { book ->
+        EditTextbookDialog(
+            book = book,
+            subjects = activeSubjects,
+            categories = activeCategories,
+            onDismiss = { editingBook = null },
+            onSave = { title, subj, cls, cat, brd, med, desc, prem, cover ->
+                onUpdateTextbook(book, title, subj, cls, cat, brd, med, desc, prem, cover) {
+                    editingBook = null
+                }
+            }
+        )
+    }
+
+    editingAssessment?.let { quiz ->
+        EditAssessmentDialog(
+            assessment = quiz,
+            subjects = activeSubjects,
+            onDismiss = { editingAssessment = null },
+            onSave = { title, subj, cls, dur, instr ->
+                onUpdateAssessment(quiz, title, subj, cls, dur, instr) {
+                    editingAssessment = null
+                }
+            }
+        )
     }
 }
 
@@ -681,9 +851,10 @@ private fun CloudinaryConfigCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (savedMessage) "Cloudinary config saved!" else "No API secret needed — uses Unsigned Preset.",
+                        text = if (savedMessage) "Cloudinary config saved!" else "Copy Cloud Name from Cloudinary Console → API Keys.",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (savedMessage) EmeraldSecondary else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (savedMessage) EmeraldSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
                     Button(
                         onClick = {
@@ -721,171 +892,13 @@ private fun AdminStatChip(label: String, value: String, accent: Color, modifier:
 }
 
 @Composable
-private fun CloudinaryThumbnailPickerCard(
-    label: String,
-    thumbnailUrl: String,
-    onThumbnailUrlChange: (String) -> Unit,
-    cloudName: String,
-    uploadPreset: String,
-    testTagPrefix: String
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var isUploading by remember { mutableStateOf(false) }
-    var progress by remember { mutableFloatStateOf(0f) }
-    var statusText by remember { mutableStateOf<String?>(null) }
-    var errorText by remember { mutableStateOf<String?>(null) }
-
-    val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                isUploading = true
-                progress = 0.08f
-                errorText = null
-                statusText = "Uploading HD thumbnail to Cloudinary..."
-                val result = CloudinaryService.uploadFromUri(
-                    context = context,
-                    uri = uri,
-                    cloudName = cloudName,
-                    uploadPreset = uploadPreset,
-                    mediaType = CloudinaryMediaType.IMAGE,
-                    onProgress = { p -> progress = p }
-                )
-                isUploading = false
-                result.onSuccess { uploaded ->
-                    onThumbnailUrlChange(uploaded.secureUrl)
-                    val kb = (uploaded.bytes / 1024L).coerceAtLeast(1L)
-                    statusText = "Thumbnail uploaded (${kb} KB)!"
-                }.onFailure { err ->
-                    statusText = null
-                    errorText = err.localizedMessage ?: "Thumbnail upload failed."
-                }
-            }
-        }
-    }
-
-    val hasValidPreview = CoAdminSecurity.isValidHttpsUrl(thumbnailUrl)
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = RoyalPurple.copy(alpha = 0.06f),
-        border = BorderStroke(1.dp, RoyalPurple.copy(alpha = 0.30f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, tint = RoyalPurple, modifier = Modifier.size(18.dp))
-                    Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                }
-                if (thumbnailUrl.isNotBlank()) {
-                    IconButton(
-                        onClick = { onThumbnailUrlChange(""); statusText = null; errorText = null },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(Icons.Filled.Close, contentDescription = "Remove thumbnail", tint = ErrorRed, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
-
-            if (hasValidPreview) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(132.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                ) {
-                    AsyncImage(
-                        model = thumbnailUrl,
-                        contentDescription = label,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = EmeraldSecondary,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
-                    ) {
-                        Text(
-                            text = "HD Cover Ready",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-
-            OutlinedButton(
-                onClick = {
-                    imagePickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
-                enabled = !isUploading,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().testTag("${testTagPrefix}_pick_thumb_button")
-            ) {
-                if (isUploading) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Uploading Thumbnail ${(progress * 100).toInt()}%...")
-                } else {
-                    Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (hasValidPreview) "Change Thumbnail Image" else "Upload Thumbnail from Gallery", fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            if (isUploading) {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
-                    color = RoyalPurple,
-                    strokeCap = StrokeCap.Round
-                )
-            }
-            if (statusText != null) {
-                Text(statusText!!, style = MaterialTheme.typography.labelSmall, color = EmeraldSecondary, fontWeight = FontWeight.SemiBold)
-            }
-            if (errorText != null) {
-                Text(errorText!!, style = MaterialTheme.typography.labelSmall, color = ErrorRed)
-            }
-
-            OutlinedTextField(
-                value = thumbnailUrl,
-                onValueChange = { onThumbnailUrlChange(it); errorText = null },
-                label = { Text("Thumbnail Image URL (Optional / Auto-filled)") },
-                placeholder = { Text("https://res.cloudinary.com/$cloudName/image/upload/...") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
-}
-
-@Composable
 private fun ZoomLiveClassForm(
-    cloudName: String,
-    uploadPreset: String,
+    subjects: List<String>,
     defaultTeacher: String,
-    onPublish: (String, String, String, String, String, String, String, String, Boolean, String, () -> Unit) -> Unit
+    onPublish: (String, String, String, String, String, String, String, String, Boolean, String, Boolean, () -> Unit) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
-    var subject by remember { mutableStateOf("Mathematics") }
+    var subject by remember(subjects) { mutableStateOf(subjects.firstOrNull() ?: "Mathematics") }
     var classLevel by remember { mutableStateOf("Class 10") }
     var teacherName by remember { mutableStateOf(defaultTeacher) }
     var scheduleLabel by remember { mutableStateOf("Today • 6:00 PM IST") }
@@ -894,6 +907,7 @@ private fun ZoomLiveClassForm(
     var passcode by remember { mutableStateOf("") }
     var thumbnailUrl by remember { mutableStateOf("") }
     var isLiveNow by remember { mutableStateOf(true) }
+    var askShowOnHome by remember { mutableStateOf(false) }
 
     val linkValid = CoAdminSecurity.isValidHttpsUrl(zoomLink)
     val isZoomDomain = CoAdminSecurity.isZoomUrl(zoomLink)
@@ -916,7 +930,7 @@ private fun ZoomLiveClassForm(
                 modifier = Modifier.fillMaxWidth().testTag("zoom_title_input")
             )
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(CurriculumCatalog.allSubjects) { s ->
+                items(subjects) { s ->
                     FilterChip(selected = subject == s, onClick = { subject = s }, label = { Text(s) })
                 }
             }
@@ -972,12 +986,10 @@ private fun ZoomLiveClassForm(
                     modifier = Modifier.weight(1f)
                 )
             }
-            CloudinaryThumbnailPickerCard(
-                label = "Live Class Cover Thumbnail",
+            ImgBbThumbnailPickerCard(
+                label = "Live Class 16:9 Thumbnail (ImgBB)",
                 thumbnailUrl = thumbnailUrl,
                 onThumbnailUrlChange = { thumbnailUrl = it },
-                cloudName = cloudName,
-                uploadPreset = uploadPreset,
                 testTagPrefix = "live"
             )
             Row(
@@ -992,14 +1004,7 @@ private fun ZoomLiveClassForm(
                 Switch(checked = isLiveNow, onCheckedChange = { isLiveNow = it })
             }
             Button(
-                onClick = {
-                    onPublish(
-                        title, subject, classLevel, teacherName, scheduleLabel,
-                        zoomLink, meetingId, passcode, isLiveNow, thumbnailUrl.trim()
-                    ) {
-                        title = ""; zoomLink = ""; meetingId = ""; passcode = ""; thumbnailUrl = ""
-                    }
-                },
+                onClick = { askShowOnHome = true },
                 enabled = title.trim().length >= 2 && linkValid,
                 colors = ButtonDefaults.buttonColors(containerColor = if (isLiveNow) ErrorRed else NavyPrimary),
                 shape = RoundedCornerShape(14.dp),
@@ -1011,18 +1016,41 @@ private fun ZoomLiveClassForm(
             }
         }
     }
+
+    if (askShowOnHome) {
+        ShowOnHomeConfirmDialog(
+            contentTypeLabel = "Zoom Live Class",
+            itemTitle = title.trim(),
+            onDismiss = { askShowOnHome = false },
+            onConfirm = { showOnHome ->
+                askShowOnHome = false
+                onPublish(
+                    title, subject, classLevel, teacherName, scheduleLabel,
+                    zoomLink, meetingId, passcode, isLiveNow, thumbnailUrl.trim(), showOnHome
+                ) {
+                    title = ""; zoomLink = ""; meetingId = ""; passcode = ""; thumbnailUrl = ""
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun AdminLiveClassRow(
     live: LiveClass,
     onToggleLive: () -> Unit,
+    onToggleShowOnHome: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+        border = BorderStroke(
+            1.dp,
+            if (live.showOnHome) EmeraldSecondary.copy(alpha = 0.55f)
+            else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+        )
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -1030,26 +1058,56 @@ private fun AdminLiveClassRow(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = if (live.isLiveNow) ErrorRed else AmberAccent.copy(alpha = 0.2f)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (live.isLiveNow) "● LIVE NOW" else "UPCOMING",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (live.isLiveNow) Color.White else AmberAccent,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = if (live.isLiveNow) ErrorRed else AmberAccent.copy(alpha = 0.2f)
+                    ) {
+                        Text(
+                            text = if (live.isLiveNow) "● LIVE NOW" else "UPCOMING",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (live.isLiveNow) Color.White else AmberAccent,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
+                    if (live.showOnHome) {
+                        Surface(
+                            shape = CircleShape,
+                            color = EmeraldSecondary.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = "ON HOME",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = EmeraldSecondary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = onToggleLive, shape = RoundedCornerShape(10.dp)) {
-                        Text(if (live.isLiveNow) "End Live" else "Go Live", style = MaterialTheme.typography.labelSmall)
+                    IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Edit live class", tint = NavyPrimary, modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Delete live class", tint = ErrorRed)
+                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Delete live class", tint = ErrorRed, modifier = Modifier.size(18.dp))
                     }
                 }
+            }
+            if (CoAdminSecurity.isValidHttpsUrl(live.thumbnailUrl)) {
+                AsyncImage(
+                    model = live.thumbnailUrl,
+                    contentDescription = live.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
             }
             Text(live.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
@@ -1058,6 +1116,43 @@ private fun AdminLiveClassRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(live.zoomLink, style = MaterialTheme.typography.labelSmall, color = NavyPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onToggleLive,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = if (live.isLiveNow) "End Live" else "Go Live",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
+                }
+                OutlinedButton(
+                    onClick = onToggleShowOnHome,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Home,
+                        contentDescription = null,
+                        tint = if (live.showOnHome) EmeraldSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (live.showOnHome) "Remove Home" else "Show on Home",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
@@ -1066,19 +1161,21 @@ private fun AdminLiveClassRow(
 private fun CloudinaryLectureForm(
     cloudName: String,
     uploadPreset: String,
-    onPublish: (String, String, String, String, String, String, String, String, Int, Boolean, Boolean, String, () -> Unit) -> Unit
+    subjects: List<String>,
+    onPublish: (String, String, String, String, String, String, String, String, Int, Boolean, Boolean, String, Boolean, () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var title by remember { mutableStateOf("") }
-    var subject by remember { mutableStateOf("Mathematics") }
+    var subject by remember(subjects) { mutableStateOf(subjects.firstOrNull() ?: "Mathematics") }
     var classLevel by remember { mutableStateOf("Class 10") }
     var chapterTitle by remember { mutableStateOf("Chapter 1") }
     var durationStr by remember { mutableStateOf("20") }
     var cloudinaryUrl by remember { mutableStateOf("") }
     var customThumbnailUrl by remember { mutableStateOf("") }
     var notesBody by remember { mutableStateOf("") }
+    var askShowOnHome by remember { mutableStateOf(false) }
 
     var isUploading by remember { mutableStateOf(false) }
     var uploadProgress by remember { mutableFloatStateOf(0f) }
@@ -1165,7 +1262,8 @@ private fun CloudinaryLectureForm(
                         enabled = !isUploading,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pick_cloudinary_video_button")
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("pick_cloudinary_video_button")
                     ) {
                         if (isUploading) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
@@ -1174,7 +1272,12 @@ private fun CloudinaryLectureForm(
                         } else {
                             Icon(Icons.Filled.VideoFile, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Pick & Upload Video to Cloudinary", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Pick & Upload Video",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
@@ -1233,7 +1336,7 @@ private fun CloudinaryLectureForm(
                 modifier = Modifier.fillMaxWidth().testTag("cloudinary_title_input")
             )
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(CurriculumCatalog.allSubjects) { s ->
+                items(subjects) { s ->
                     FilterChip(selected = subject == s, onClick = { subject = s }, label = { Text(s) })
                 }
             }
@@ -1275,12 +1378,10 @@ private fun CloudinaryLectureForm(
                 },
                 modifier = Modifier.fillMaxWidth().testTag("cloudinary_url_input")
             )
-            CloudinaryThumbnailPickerCard(
-                label = "Custom Video Thumbnail (Optional)",
+            ImgBbThumbnailPickerCard(
+                label = "Video 16:9 Thumbnail (ImgBB)",
                 thumbnailUrl = customThumbnailUrl,
                 onThumbnailUrlChange = { customThumbnailUrl = it },
-                cloudName = cloudName,
-                uploadPreset = uploadPreset,
                 testTagPrefix = "video"
             )
             OutlinedTextField(
@@ -1291,25 +1392,7 @@ private fun CloudinaryLectureForm(
                 modifier = Modifier.fillMaxWidth()
             )
             Button(
-                onClick = {
-                    val mins = durationStr.toIntOrNull()?.coerceIn(1, 240) ?: 15
-                    onPublish(
-                        title,
-                        "Video Lecture",
-                        subject,
-                        classLevel,
-                        chapterTitle,
-                        "Cloudinary Video Lecture • $chapterTitle",
-                        notesBody.ifBlank { "Watch the full HD video lecture for $title." },
-                        cloudinaryUrl.trim(),
-                        mins,
-                        false,
-                        true,
-                        customThumbnailUrl.trim()
-                    ) {
-                        title = ""; cloudinaryUrl = ""; customThumbnailUrl = ""; notesBody = ""; uploadStatusText = null
-                    }
-                },
+                onClick = { askShowOnHome = true },
                 enabled = !isUploading && title.trim().length >= 2 && urlValid,
                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
                 shape = RoundedCornerShape(14.dp),
@@ -1320,6 +1403,35 @@ private fun CloudinaryLectureForm(
                 Text("Publish Lecture to All Students", fontWeight = FontWeight.Bold)
             }
         }
+    }
+
+    if (askShowOnHome) {
+        ShowOnHomeConfirmDialog(
+            contentTypeLabel = "Video Lecture",
+            itemTitle = title.trim(),
+            onDismiss = { askShowOnHome = false },
+            onConfirm = { showOnHome ->
+                askShowOnHome = false
+                val mins = durationStr.toIntOrNull()?.coerceIn(1, 240) ?: 15
+                onPublish(
+                    title,
+                    "Video Lecture",
+                    subject,
+                    classLevel,
+                    chapterTitle,
+                    "Cloudinary Video Lecture • $chapterTitle",
+                    notesBody.ifBlank { "Watch the full HD video lecture for $title." },
+                    cloudinaryUrl.trim(),
+                    mins,
+                    false,
+                    true,
+                    customThumbnailUrl.trim(),
+                    showOnHome
+                ) {
+                    title = ""; cloudinaryUrl = ""; customThumbnailUrl = ""; notesBody = ""; uploadStatusText = null
+                }
+            }
+        )
     }
 }
 
@@ -1395,12 +1507,13 @@ private fun CreateCoAdminCard(
 
 @Composable
 private fun AdminPublishBookForm(
-    cloudName: String,
-    uploadPreset: String,
+    subjects: List<String>,
+    categories: List<String>,
     onPublish: (String, String, String, String, String, String, String, Boolean, String, String, String, () -> Unit) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
-    var subject by remember { mutableStateOf("Mathematics") }
+    var subject by remember(subjects) { mutableStateOf(subjects.firstOrNull() ?: "Mathematics") }
+    var category by remember(categories) { mutableStateOf(categories.firstOrNull() ?: "Class 9-10") }
     var classLevel by remember { mutableStateOf("Class 10") }
     var board by remember { mutableStateOf("CBSE") }
     var desc by remember { mutableStateOf("") }
@@ -1415,18 +1528,23 @@ private fun AdminPublishBookForm(
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Publish New Digital Textbook", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            CloudinaryThumbnailPickerCard(
-                label = "Textbook Cover Thumbnail",
+            ImgBbThumbnailPickerCard(
+                label = "Textbook Cover Thumbnail (ImgBB)",
                 thumbnailUrl = coverImageUrl,
                 onThumbnailUrlChange = { coverImageUrl = it },
-                cloudName = cloudName,
-                uploadPreset = uploadPreset,
                 testTagPrefix = "book"
             )
             OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Textbook Title") }, modifier = Modifier.fillMaxWidth())
+            Text("Subject", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(CurriculumCatalog.allSubjects) { s ->
+                items(subjects) { s ->
                     FilterChip(selected = subject == s, onClick = { subject = s }, label = { Text(s) })
+                }
+            }
+            Text("Category", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(categories) { c ->
+                    FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) })
                 }
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1440,13 +1558,7 @@ private fun AdminPublishBookForm(
             OutlinedTextField(value = chBody, onValueChange = { chBody = it }, label = { Text("Chapter 1 Content Paragraphs") }, minLines = 3, modifier = Modifier.fillMaxWidth())
             Button(
                 onClick = {
-                    val cat = when {
-                        classLevel.contains("11") || classLevel.contains("12") -> "Class 11-12"
-                        classLevel.contains("9") || classLevel.contains("10") -> "Class 9-10"
-                        classLevel.contains("6") || classLevel.contains("7") || classLevel.contains("8") -> "Class 6-8"
-                        else -> "Class 1-5"
-                    }
-                    onPublish(title, subject, classLevel, cat, board, "English", desc, false, chTitle, chBody, coverImageUrl.trim()) {
+                    onPublish(title, subject, classLevel, category, board, "English", desc, false, chTitle, chBody, coverImageUrl.trim()) {
                         title = ""; desc = ""; chTitle = ""; chBody = ""; coverImageUrl = ""
                     }
                 },
@@ -1462,7 +1574,8 @@ private fun AdminPublishBookForm(
 private fun AdminNotesQuizAlertSection(
     cloudName: String,
     uploadPreset: String,
-    onPublishMaterial: (String, String, String, String, String, String, String, String, Int, Boolean, Boolean, String, () -> Unit) -> Unit,
+    subjects: List<String>,
+    onPublishMaterial: (String, String, String, String, String, String, String, String, Int, Boolean, Boolean, String, Boolean, () -> Unit) -> Unit,
     onPublishAssessment: (String, String, String, String, Int, String, List<String>, Int, String, () -> Unit) -> Unit,
     onPublishAnnouncement: (String, String, String, String, () -> Unit) -> Unit
 ) {
@@ -1481,7 +1594,7 @@ private fun AdminNotesQuizAlertSection(
             0 -> {
                 var title by remember { mutableStateOf("") }
                 var category by remember { mutableStateOf("Chapter Notes") }
-                var subject by remember { mutableStateOf("Science") }
+                var subject by remember(subjects) { mutableStateOf(subjects.firstOrNull() ?: "Science") }
                 var classLevel by remember { mutableStateOf("Class 10") }
                 var pdfUrl by remember { mutableStateOf("") }
                 var thumbnailUrl by remember { mutableStateOf("") }
@@ -1627,7 +1740,7 @@ private fun AdminNotesQuizAlertSection(
                             }
                         }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(CurriculumCatalog.allSubjects) { s ->
+                            items(subjects) { s ->
                                 FilterChip(selected = subject == s, onClick = { subject = s }, label = { Text(s) })
                             }
                         }
@@ -1640,12 +1753,10 @@ private fun AdminNotesQuizAlertSection(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        CloudinaryThumbnailPickerCard(
-                            label = "PDF / Notes Cover Thumbnail",
+                        ImgBbThumbnailPickerCard(
+                            label = "PDF / Notes Cover Thumbnail (ImgBB)",
                             thumbnailUrl = thumbnailUrl,
                             onThumbnailUrlChange = { thumbnailUrl = it },
-                            cloudName = cloudName,
-                            uploadPreset = uploadPreset,
                             testTagPrefix = "pdf"
                         )
 
@@ -1807,7 +1918,7 @@ private fun AdminNotesQuizAlertSection(
                             onClick = {
                                 onPublishMaterial(
                                     title, category, subject, classLevel, "Chapter 1",
-                                    title, body.ifBlank { "PDF Document: $title" }, pdfUrl.trim(), 0, false, allowDownload, thumbnailUrl.trim()
+                                    title, body.ifBlank { "PDF Document: $title" }, pdfUrl.trim(), 0, false, allowDownload, thumbnailUrl.trim(), false
                                 ) {
                                     title = ""; body = ""; pdfUrl = ""; thumbnailUrl = ""; pdfStatus = null; allowDownload = true
                                 }
@@ -1822,6 +1933,7 @@ private fun AdminNotesQuizAlertSection(
 
             1 -> {
                 var title by remember { mutableStateOf("") }
+                var quizSubject by remember(subjects) { mutableStateOf(subjects.firstOrNull() ?: "Mathematics") }
                 var quizMode by remember { mutableStateOf("QUIZ") }
                 var prompt by remember { mutableStateOf("") }
                 var optA by remember { mutableStateOf("") }
@@ -1840,6 +1952,11 @@ private fun AdminNotesQuizAlertSection(
                             FilterChip(selected = quizMode == "QUIZ", onClick = { quizMode = "QUIZ" }, label = { Text("Daily Quiz") })
                             FilterChip(selected = quizMode == "EXAM", onClick = { quizMode = "EXAM" }, label = { Text("Online Exam") })
                         }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(subjects) { s ->
+                                FilterChip(selected = quizSubject == s, onClick = { quizSubject = s }, label = { Text(s) })
+                            }
+                        }
                         OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text("Question") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = optA, onValueChange = { optA = it }, label = { Text("Option A (Correct)") }, modifier = Modifier.fillMaxWidth())
@@ -1849,7 +1966,7 @@ private fun AdminNotesQuizAlertSection(
                         OutlinedTextField(value = explanation, onValueChange = { explanation = it }, label = { Text("Explanation") }, modifier = Modifier.fillMaxWidth())
                         Button(
                             onClick = {
-                                onPublishAssessment(title, "Mathematics", "Class 10", quizMode, 15, prompt, listOf(optA, optB, optC, optD), 0, explanation) {
+                                onPublishAssessment(title, quizSubject, "Class 10", quizMode, 15, prompt, listOf(optA, optB, optC, optD), 0, explanation) {
                                     title = ""; prompt = ""; optA = ""; optB = ""; optC = ""; optD = ""; explanation = ""
                                 }
                             },

@@ -83,6 +83,8 @@ import com.example.util.ContentShareHelper
 fun LibraryScreen(
     textbooks: List<Textbook>,
     readingProgressList: List<ReadingProgress>,
+    activeCategories: List<String> = CurriculumCatalog.categories.filterNot { it == "All" },
+    activeSubjects: List<String> = CurriculumCatalog.allSubjects,
     onOpenBook: (String) -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -194,7 +196,8 @@ fun LibraryScreen(
         // Class Category Chips
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(CurriculumCatalog.categories) { category ->
+                val categoryOptions = remember(activeCategories) { listOf("All") + activeCategories.distinct() }
+                items(categoryOptions) { category ->
                     FilterChip(
                         selected = selectedCategory == category,
                         onClick = { selectedCategory = category },
@@ -207,7 +210,7 @@ fun LibraryScreen(
         // Subject & Board Quick Filters
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val subjects = listOf("All") + CurriculumCatalog.allSubjects
+                val subjects = remember(activeSubjects) { listOf("All") + activeSubjects.distinct() }
                 items(subjects) { subj ->
                     FilterChip(
                         selected = selectedSubject == subj,

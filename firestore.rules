@@ -82,11 +82,11 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 120)) &&
-        data.board is string && data.board in ['CBSE', 'ICSE', 'State Board', 'Other'] &&
-        data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 30 &&
+        data.board is string && data.board.size() >= 2 && data.board.size() <= 50 &&
+        data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 40 &&
         data.medium is string && isValidMedium(data.medium) &&
         data.academicSession is string && data.academicSession.size() >= 4 && data.academicSession.size() <= 20 &&
-        isStringList(data.subjects, 12) &&
+        isStringList(data.subjects, 20) &&
         data.onboardingDone is bool &&
         data.planTier is string && data.planTier in ['FREE', 'MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY'] &&
         data.studyMinutesTotal is int && data.studyMinutesTotal >= 0 && data.studyMinutesTotal <= 1000000 &&
@@ -176,9 +176,9 @@ service cloud.firestore {
     function isValidTextbook(data) {
       return data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
         data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 60 &&
-        data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 30 &&
-        data.category is string && data.category in ['Class 1-5', 'Class 6-8', 'Class 9-10', 'Class 11-12'] &&
-        data.board is string && data.board in ['CBSE', 'ICSE', 'State Board', 'Other'] &&
+        data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 40 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 50 &&
+        data.board is string && data.board.size() >= 2 && data.board.size() <= 50 &&
         data.medium is string && isValidMedium(data.medium) &&
         data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20 &&
         data.description is string && data.description.size() >= 1 && data.description.size() <= 800 &&
@@ -217,6 +217,7 @@ service cloud.firestore {
         (!('videoUrl' in data) || data.videoUrl == '' || isHttpsUrl(data.videoUrl, 1000)) &&
         (!('thumbnailUrl' in data) || data.thumbnailUrl == '' || isHttpsUrl(data.thumbnailUrl, 1000)) &&
         (!('allowDownload' in data) || data.allowDownload is bool) &&
+        (!('showOnHome' in data) || data.showOnHome is bool) &&
         data.videoDurationMinutes is int && data.videoDurationMinutes >= 0 && data.videoDurationMinutes <= 240 &&
         data.premiumOnly is bool &&
         data.published is bool &&
@@ -228,13 +229,14 @@ service cloud.firestore {
     function isValidLiveClass(data) {
       return data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
         data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 60 &&
-        data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 30 &&
+        data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 40 &&
         data.teacherName is string && data.teacherName.size() >= 2 && data.teacherName.size() <= 80 &&
         data.scheduleLabel is string && data.scheduleLabel.size() >= 2 && data.scheduleLabel.size() <= 80 &&
         isHttpsUrl(data.zoomLink, 1000) &&
         (!('thumbnailUrl' in data) || data.thumbnailUrl == '' || isHttpsUrl(data.thumbnailUrl, 1000)) &&
         (!('meetingId' in data) || (data.meetingId is string && data.meetingId.size() <= 40)) &&
         (!('passcode' in data) || (data.passcode is string && data.passcode.size() <= 40)) &&
+        (!('showOnHome' in data) || data.showOnHome is bool) &&
         data.isLiveNow is bool &&
         data.published is bool &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
@@ -533,7 +535,7 @@ service cloud.firestore {
           ]))
         );
 
-      allow delete: if isValidId(bookId) && isAdmin();
+      allow delete: if isValidId(bookId) && isEducator();
 
       match /chapters/{chapterId} {
         allow get: if isSignedIn() && isValidId(chapterId) && (existing().published == true || isEducator());
@@ -589,7 +591,7 @@ service cloud.firestore {
         incoming().keys().hasOnly([
           'title', 'category', 'subject', 'classLevel', 'chapterTitle',
           'description', 'contentBody', 'videoUrl', 'thumbnailUrl', 'videoDurationMinutes', 'allowDownload',
-          'premiumOnly', 'published', 'createdBy', 'createdAt', 'updatedAt'
+          'showOnHome', 'premiumOnly', 'published', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidStudyMaterial(incoming());
 
@@ -602,7 +604,7 @@ service cloud.firestore {
           ((isTeacher() || isActiveCoAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'category', 'subject', 'classLevel', 'chapterTitle',
             'description', 'contentBody', 'videoUrl', 'thumbnailUrl', 'videoDurationMinutes', 'allowDownload',
-            'premiumOnly', 'published', 'updatedAt'
+            'showOnHome', 'premiumOnly', 'published', 'updatedAt'
           ]))
         );
 
@@ -622,7 +624,7 @@ service cloud.firestore {
         ]) &&
         incoming().keys().hasOnly([
           'title', 'subject', 'classLevel', 'teacherName', 'scheduleLabel',
-          'zoomLink', 'thumbnailUrl', 'meetingId', 'passcode', 'isLiveNow', 'published',
+          'zoomLink', 'thumbnailUrl', 'meetingId', 'passcode', 'showOnHome', 'isLiveNow', 'published',
           'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidLiveClass(incoming());
@@ -635,7 +637,7 @@ service cloud.firestore {
         isEducator() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'subject', 'classLevel', 'teacherName', 'scheduleLabel',
-          'zoomLink', 'thumbnailUrl', 'meetingId', 'passcode', 'isLiveNow', 'published', 'updatedAt'
+          'zoomLink', 'thumbnailUrl', 'meetingId', 'passcode', 'showOnHome', 'isLiveNow', 'published', 'updatedAt'
         ]);
 
       allow delete: if isValidId(liveId) && isEducator();
@@ -666,7 +668,7 @@ service cloud.firestore {
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt && (
           isAdmin() ||
-          (isTeacher() && incoming().diff(existing()).affectedKeys().hasOnly([
+          ((isTeacher() || isActiveCoAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'subject', 'classLevel', 'mode', 'category',
             'durationMinutes', 'totalMarks', 'instructions', 'questions',
             'premiumOnly', 'published', 'updatedAt'
@@ -725,7 +727,21 @@ service cloud.firestore {
         isValidAnnouncement(incoming());
 
       allow update: if false;
-      allow delete: if isValidId(announcementId) && isAdmin();
+      allow delete: if isValidId(announcementId) && isEducator();
+    }
+
+    // --- Global Catalog Customization (Editable Subjects, Categories & Hidden Starter Items) ---
+    match /catalogConfig/{configId} {
+      allow get, list: if isSignedIn() && isValidId(configId);
+      allow create, update: if isValidId(configId) &&
+        isEducator() &&
+        incoming().keys().hasOnly(['subjects', 'categories', 'hiddenItemIds', 'updatedBy', 'updatedAt']) &&
+        (!('subjects' in incoming()) || isStringList(incoming().subjects, 40)) &&
+        (!('categories' in incoming()) || isStringList(incoming().categories, 30)) &&
+        (!('hiddenItemIds' in incoming()) || isStringList(incoming().hiddenItemIds, 200)) &&
+        incoming().updatedBy is string && incoming().updatedBy.size() >= 1 && incoming().updatedBy.size() <= 128 &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isValidId(configId) && isAdmin();
     }
 
     // --- RBAC Role Registries ---

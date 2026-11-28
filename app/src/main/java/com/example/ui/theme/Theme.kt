@@ -24,7 +24,7 @@ object ThemePreferences {
     private val CLOUDINARY_CLOUD_NAME_KEY = stringPreferencesKey("cloudinary_cloud_name")
     private val CLOUDINARY_UPLOAD_PRESET_KEY = stringPreferencesKey("cloudinary_upload_preset")
 
-    const val DEFAULT_CLOUDINARY_CLOUD_NAME = "lk32chia"
+    const val DEFAULT_CLOUDINARY_CLOUD_NAME = "ik32chia"
     const val DEFAULT_CLOUDINARY_UPLOAD_PRESET = "ml_default"
 
     fun observeDarkMode(context: Context): Flow<Boolean?> =
@@ -47,7 +47,11 @@ object ThemePreferences {
 
     fun observeCloudinaryCloudName(context: Context): Flow<String> =
         context.themeDataStore.data.map { prefs ->
-            prefs[CLOUDINARY_CLOUD_NAME_KEY]?.takeIf { it.isNotBlank() } ?: DEFAULT_CLOUDINARY_CLOUD_NAME
+            val saved = prefs[CLOUDINARY_CLOUD_NAME_KEY]?.trim()?.lowercase()
+            when {
+                saved.isNullOrBlank() || saved == "lk32chia" -> DEFAULT_CLOUDINARY_CLOUD_NAME
+                else -> saved
+            }
         }
 
     fun observeCloudinaryUploadPreset(context: Context): Flow<String> =

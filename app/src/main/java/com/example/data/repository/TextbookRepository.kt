@@ -8,6 +8,7 @@ import com.example.data.firebase.handleFirestoreError
 import com.example.data.model.Announcement
 import com.example.data.model.Assessment
 import com.example.data.model.AiChatMessage
+import com.example.data.model.CatalogConfig
 import com.example.data.model.Chapter
 import com.example.data.model.CoAdminAccount
 import com.example.data.model.CoAdminSession
@@ -788,6 +789,95 @@ class TextbookRepository(
         )
     }
 
+    fun observeCatalogConfig(userId: String): Flow<CatalogConfig> = flow {
+        val path = "catalogConfig/main"
+        emitAll(
+            db.collection("catalogConfig").document("main")
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(CatalogConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                            ?: CatalogConfig()
+                    } else CatalogConfig()
+                }
+                .logFirestoreErrors(userId, OperationType.GET, path)
+        )
+    }
+
+    private suspend fun readCurrentCatalogConfig(): CatalogConfig {
+        val snap = db.collection("catalogConfig").document("main").get().await()
+        return if (snap.exists()) {
+            snap.toObject(CatalogConfig::class.java) ?: CatalogConfig()
+        } else {
+            CatalogConfig()
+        }
+    }
+
+    suspend fun saveCatalogSubjects(subjects: List<String>): Result<Unit> {
+        val path = "catalogConfig/main"
+        return try {
+            val uid = requireUserId()
+            val cleanSubjects = subjects.map { it.trim().take(60) }.filter { it.length >= 2 }.distinct().take(40)
+            require(cleanSubjects.isNotEmpty()) { "Keep at least 1 subject in the catalog." }
+            val current = readCurrentCatalogConfig()
+            db.collection("catalogConfig").document("main").set(
+                mapOf(
+                    "subjects" to cleanSubjects,
+                    "categories" to current.categories.take(30),
+                    "hiddenItemIds" to current.hiddenItemIds.take(200),
+                    "updatedBy" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveCatalogCategories(categories: List<String>): Result<Unit> {
+        val path = "catalogConfig/main"
+        return try {
+            val uid = requireUserId()
+            val cleanCategories = categories.map { it.trim().take(50) }.filter { it.length >= 2 }.distinct().take(30)
+            require(cleanCategories.isNotEmpty()) { "Keep at least 1 category in the catalog." }
+            val current = readCurrentCatalogConfig()
+            db.collection("catalogConfig").document("main").set(
+                mapOf(
+                    "subjects" to current.subjects.take(40),
+                    "categories" to cleanCategories,
+                    "hiddenItemIds" to current.hiddenItemIds.take(200),
+                    "updatedBy" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun addHiddenPrototypeId(itemId: String) {
+        val uid = requireUserId()
+        val current = readCurrentCatalogConfig()
+        val updatedHidden = (current.hiddenItemIds + itemId).distinct().take(200)
+        db.collection("catalogConfig").document("main").set(
+            mapOf(
+                "subjects" to current.subjects.take(40),
+                "categories" to current.categories.take(30),
+                "hiddenItemIds" to updatedHidden,
+                "updatedBy" to uid,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
     fun observeCoAdmins(userId: String): Flow<List<CoAdminAccount>> = flow {
         val path = "coAdmins"
         emitAll(
@@ -912,6 +1002,94 @@ class TextbookRepository(
         }
     }
 
+    suspend fun upsertTextbook(
+        existing: Textbook,
+        title: String,
+        subject: String,
+        classLevel: String,
+        category: String,
+        board: String,
+        medium: String,
+        description: String,
+        premiumOnly: Boolean,
+        coverImageUrl: String
+    ): Result<Unit> {
+        val bookId = existing.id.ifBlank { "book_${UUID.randomUUID().toString().replace("-", "").take(10)}" }
+        val path = "textbooks/$bookId"
+        return try {
+            val uid = requireUserId()
+            val cleanCover = coverImageUrl.trim()
+            if (cleanCover.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanCover)) {
+                return Result.failure(IllegalArgumentException("Please enter a valid https:// thumbnail image URL."))
+            }
+            val docRef = db.collection("textbooks").document(bookId)
+            val snap = docRef.get().await()
+            if (snap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "title" to title.trim().take(140),
+                        "subject" to subject.trim().take(60),
+                        "classLevel" to classLevel.trim().take(40),
+                        "category" to category.trim().take(50),
+                        "board" to board.trim().take(50),
+                        "medium" to medium,
+                        "description" to description.trim().ifBlank { existing.description.ifBlank { "Digital textbook." } }.take(800),
+                        "premiumOnly" to premiumOnly,
+                        "coverImageUrl" to cleanCover,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "title" to title.trim().take(140),
+                        "subject" to subject.trim().take(60),
+                        "classLevel" to classLevel.trim().take(40),
+                        "category" to category.trim().take(50),
+                        "board" to board.trim().take(50),
+                        "medium" to medium,
+                        "academicYear" to existing.academicYear.ifBlank { "2026-27" }.take(20),
+                        "description" to description.trim().ifBlank { existing.description.ifBlank { "Digital textbook." } }.take(800),
+                        "chapterCount" to existing.chapterCount.coerceIn(0L, 100L),
+                        "premiumOnly" to premiumOnly,
+                        "published" to true,
+                        "accentHex" to existing.accentHex.ifBlank { "#183B56" }.take(9),
+                        "coverImageUrl" to cleanCover,
+                        "createdBy" to uid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteTextbook(bookId: String): Result<Unit> {
+        val path = "textbooks/$bookId"
+        return try {
+            requireUserId()
+            val docRef = db.collection("textbooks").document(bookId)
+            if (docRef.get().await().exists()) {
+                docRef.delete().await()
+            }
+            if (CurriculumCatalog.starterTextbooks.any { it.id == bookId }) {
+                addHiddenPrototypeId(bookId)
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun publishStudyMaterial(
         title: String,
         category: String,
@@ -924,7 +1102,8 @@ class TextbookRepository(
         videoDurationMinutes: Int,
         premiumOnly: Boolean,
         allowDownload: Boolean = true,
-        thumbnailUrl: String = ""
+        thumbnailUrl: String = "",
+        showOnHome: Boolean = false
     ): Result<Unit> {
         var path = "studyMaterials"
         return try {
@@ -932,7 +1111,7 @@ class TextbookRepository(
             val cleanVideoUrl = videoUrl.trim()
             val cleanThumbUrl = thumbnailUrl.trim()
             if (cleanVideoUrl.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanVideoUrl)) {
-                return Result.failure(IllegalArgumentException("Please enter a valid https:// Cloudinary media link."))
+                return Result.failure(IllegalArgumentException("Please enter a valid https:// media link."))
             }
             if (cleanThumbUrl.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanThumbUrl)) {
                 return Result.failure(IllegalArgumentException("Please enter a valid https:// thumbnail image URL."))
@@ -949,6 +1128,7 @@ class TextbookRepository(
                 "contentBody" to contentBody.trim().ifBlank { title.trim() }.take(6000),
                 "videoDurationMinutes" to videoDurationMinutes.coerceIn(0, 240).toLong(),
                 "allowDownload" to allowDownload,
+                "showOnHome" to showOnHome,
                 "premiumOnly" to premiumOnly,
                 "published" to true,
                 "createdBy" to uid,
@@ -971,11 +1151,113 @@ class TextbookRepository(
         }
     }
 
+    suspend fun upsertStudyMaterial(
+        existing: StudyMaterial,
+        title: String,
+        category: String,
+        subject: String,
+        classLevel: String,
+        chapterTitle: String,
+        description: String,
+        contentBody: String,
+        videoUrl: String,
+        videoDurationMinutes: Int,
+        allowDownload: Boolean,
+        thumbnailUrl: String,
+        showOnHome: Boolean
+    ): Result<Unit> {
+        val docId = existing.id.ifBlank { "mat_${UUID.randomUUID().toString().replace("-", "").take(10)}" }
+        val path = "studyMaterials/$docId"
+        return try {
+            val uid = requireUserId()
+            val cleanVideoUrl = videoUrl.trim()
+            val cleanThumbUrl = thumbnailUrl.trim()
+            if (cleanVideoUrl.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanVideoUrl)) {
+                return Result.failure(IllegalArgumentException("Please enter a valid https:// media link."))
+            }
+            if (cleanThumbUrl.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanThumbUrl)) {
+                return Result.failure(IllegalArgumentException("Please enter a valid https:// thumbnail image URL."))
+            }
+            val docRef = db.collection("studyMaterials").document(docId)
+            val snap = docRef.get().await()
+            if (snap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "title" to title.trim().take(140),
+                        "category" to category.take(50),
+                        "subject" to subject.trim().take(60),
+                        "classLevel" to classLevel.trim().take(30),
+                        "chapterTitle" to chapterTitle.trim().ifBlank { "General" }.take(140),
+                        "description" to description.trim().ifBlank { title.trim() }.take(600),
+                        "contentBody" to contentBody.trim().ifBlank { title.trim() }.take(6000),
+                        "videoUrl" to cleanVideoUrl,
+                        "thumbnailUrl" to cleanThumbUrl,
+                        "videoDurationMinutes" to videoDurationMinutes.coerceIn(0, 240).toLong(),
+                        "allowDownload" to allowDownload,
+                        "showOnHome" to showOnHome,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "title" to title.trim().take(140),
+                        "category" to category.take(50),
+                        "subject" to subject.trim().take(60),
+                        "classLevel" to classLevel.trim().take(30),
+                        "chapterTitle" to chapterTitle.trim().ifBlank { "General" }.take(140),
+                        "description" to description.trim().ifBlank { title.trim() }.take(600),
+                        "contentBody" to contentBody.trim().ifBlank { title.trim() }.take(6000),
+                        "videoUrl" to cleanVideoUrl,
+                        "thumbnailUrl" to cleanThumbUrl,
+                        "videoDurationMinutes" to videoDurationMinutes.coerceIn(0, 240).toLong(),
+                        "allowDownload" to allowDownload,
+                        "showOnHome" to showOnHome,
+                        "premiumOnly" to existing.premiumOnly,
+                        "published" to true,
+                        "createdBy" to uid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleStudyMaterialShowOnHome(item: StudyMaterial, showOnHome: Boolean): Result<Unit> =
+        upsertStudyMaterial(
+            existing = item,
+            title = item.title,
+            category = item.category,
+            subject = item.subject,
+            classLevel = item.classLevel,
+            chapterTitle = item.chapterTitle,
+            description = item.description,
+            contentBody = item.contentBody,
+            videoUrl = item.videoUrl,
+            videoDurationMinutes = item.videoDurationMinutes.toInt(),
+            allowDownload = item.allowDownload,
+            thumbnailUrl = item.thumbnailUrl,
+            showOnHome = showOnHome
+        )
+
     suspend fun deleteStudyMaterial(materialId: String): Result<Unit> {
         val path = "studyMaterials/$materialId"
         return try {
             requireUserId()
-            db.collection("studyMaterials").document(materialId).delete().await()
+            val docRef = db.collection("studyMaterials").document(materialId)
+            if (docRef.get().await().exists()) {
+                docRef.delete().await()
+            }
+            if (CurriculumCatalog.starterStudyMaterials.any { it.id == materialId }) {
+                addHiddenPrototypeId(materialId)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -995,7 +1277,8 @@ class TextbookRepository(
         meetingId: String = "",
         passcode: String = "",
         isLiveNow: Boolean = true,
-        thumbnailUrl: String = ""
+        thumbnailUrl: String = "",
+        showOnHome: Boolean = false
     ): Result<Unit> {
         var path = "liveClasses"
         return try {
@@ -1013,12 +1296,13 @@ class TextbookRepository(
             val payload = mutableMapOf<String, Any>(
                 "title" to title.trim().take(140),
                 "subject" to subject.trim().take(60),
-                "classLevel" to classLevel.trim().take(30),
+                "classLevel" to classLevel.trim().take(40),
                 "teacherName" to teacherName.trim().ifBlank { "Educator" }.take(80),
                 "scheduleLabel" to scheduleLabel.trim().ifBlank { "Live Now" }.take(80),
                 "zoomLink" to cleanZoom,
                 "meetingId" to meetingId.trim().take(40),
                 "passcode" to passcode.trim().take(40),
+                "showOnHome" to showOnHome,
                 "isLiveNow" to isLiveNow,
                 "published" to true,
                 "createdBy" to uid,
@@ -1038,6 +1322,56 @@ class TextbookRepository(
         }
     }
 
+    suspend fun updateLiveClass(
+        liveId: String,
+        title: String,
+        subject: String,
+        classLevel: String,
+        teacherName: String,
+        scheduleLabel: String,
+        zoomLink: String,
+        meetingId: String,
+        passcode: String,
+        isLiveNow: Boolean,
+        thumbnailUrl: String,
+        showOnHome: Boolean
+    ): Result<Unit> {
+        val path = "liveClasses/$liveId"
+        return try {
+            requireUserId()
+            val cleanZoom = zoomLink.trim()
+            val cleanThumb = thumbnailUrl.trim()
+            if (!CoAdminSecurity.isValidHttpsUrl(cleanZoom)) {
+                return Result.failure(IllegalArgumentException("Please enter a valid https:// Zoom meeting link."))
+            }
+            if (cleanThumb.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanThumb)) {
+                return Result.failure(IllegalArgumentException("Please enter a valid https:// thumbnail image URL."))
+            }
+            db.collection("liveClasses").document(liveId).update(
+                mapOf(
+                    "title" to title.trim().take(140),
+                    "subject" to subject.trim().take(60),
+                    "classLevel" to classLevel.trim().take(40),
+                    "teacherName" to teacherName.trim().ifBlank { "Educator" }.take(80),
+                    "scheduleLabel" to scheduleLabel.trim().ifBlank { "Live Now" }.take(80),
+                    "zoomLink" to cleanZoom,
+                    "thumbnailUrl" to cleanThumb,
+                    "meetingId" to meetingId.trim().take(40),
+                    "passcode" to passcode.trim().take(40),
+                    "showOnHome" to showOnHome,
+                    "isLiveNow" to isLiveNow,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun toggleLiveClassStatus(liveId: String, isLiveNow: Boolean): Result<Unit> {
         val path = "liveClasses/$liveId"
         return try {
@@ -1045,6 +1379,25 @@ class TextbookRepository(
             db.collection("liveClasses").document(liveId).update(
                 mapOf(
                     "isLiveNow" to isLiveNow,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleLiveClassShowOnHome(liveId: String, showOnHome: Boolean): Result<Unit> {
+        val path = "liveClasses/$liveId"
+        return try {
+            requireUserId()
+            db.collection("liveClasses").document(liveId).update(
+                mapOf(
+                    "showOnHome" to showOnHome,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -1344,11 +1697,96 @@ class TextbookRepository(
         }
     }
 
+    suspend fun upsertAssessmentMeta(
+        existing: Assessment,
+        title: String,
+        subject: String,
+        classLevel: String,
+        durationMinutes: Int,
+        instructions: String
+    ): Result<Unit> {
+        val docId = existing.id.ifBlank { "assess_${UUID.randomUUID().toString().replace("-", "").take(10)}" }
+        val path = "assessments/$docId"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("assessments").document(docId)
+            val snap = docRef.get().await()
+            if (snap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "title" to title.trim().take(140),
+                        "subject" to subject.trim().take(60),
+                        "classLevel" to classLevel.trim().take(30),
+                        "durationMinutes" to durationMinutes.coerceIn(1, 180).toLong(),
+                        "instructions" to instructions.trim().ifBlank { existing.instructions.ifBlank { "Read carefully." } }.take(800),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val qMaps = existing.questions.take(50).map { q ->
+                    mapOf(
+                        "prompt" to q.prompt.trim().take(600),
+                        "type" to q.type.ifBlank { "MCQ" },
+                        "options" to q.options.take(4),
+                        "correctIndex" to q.correctIndex,
+                        "correctText" to q.correctText,
+                        "explanation" to q.explanation.ifBlank { "Verified." }.take(1200),
+                        "topic" to q.topic.ifBlank { subject.take(50) }.take(60),
+                        "marks" to q.marks.coerceIn(1L, 10L)
+                    )
+                }.ifEmpty {
+                    listOf(
+                        mapOf(
+                            "prompt" to "Sample question",
+                            "type" to "MCQ",
+                            "options" to listOf("Option A", "Option B", "Option C", "Option D"),
+                            "correctIndex" to 0L,
+                            "correctText" to "",
+                            "explanation" to "Verified.",
+                            "topic" to subject.take(50),
+                            "marks" to 4L
+                        )
+                    )
+                }
+                docRef.set(
+                    mapOf(
+                        "title" to title.trim().take(140),
+                        "subject" to subject.trim().take(60),
+                        "classLevel" to classLevel.trim().take(30),
+                        "mode" to if (existing.mode == "EXAM") "EXAM" else "QUIZ",
+                        "category" to existing.category.ifBlank { "Chapter MCQ" }.take(50),
+                        "durationMinutes" to durationMinutes.coerceIn(1, 180).toLong(),
+                        "totalMarks" to existing.totalMarks.coerceIn(1L, 500L),
+                        "instructions" to instructions.trim().ifBlank { existing.instructions.ifBlank { "Read carefully." } }.take(800),
+                        "questions" to qMaps,
+                        "premiumOnly" to existing.premiumOnly,
+                        "published" to true,
+                        "createdBy" to uid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteAssessment(assessmentId: String): Result<Unit> {
         val path = "assessments/$assessmentId"
         return try {
             requireUserId()
-            db.collection("assessments").document(assessmentId).delete().await()
+            val docRef = db.collection("assessments").document(assessmentId)
+            if (docRef.get().await().exists()) {
+                docRef.delete().await()
+            }
+            if (CurriculumCatalog.starterAssessments.any { it.id == assessmentId }) {
+                addHiddenPrototypeId(assessmentId)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

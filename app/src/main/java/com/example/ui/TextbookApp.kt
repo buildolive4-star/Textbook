@@ -265,6 +265,8 @@ private fun AuthenticatedTextbookShell(
     val isCoAdminBlocked by mainViewModel.isCoAdminBlocked.collectAsStateWithLifecycle()
     val coAdmins by mainViewModel.coAdmins.collectAsStateWithLifecycle()
     val activeLeaderboard by mainViewModel.activeLeaderboard.collectAsStateWithLifecycle()
+    val activeSubjects by mainViewModel.activeSubjects.collectAsStateWithLifecycle()
+    val activeCategories by mainViewModel.activeCategories.collectAsStateWithLifecycle()
     val statusBanner by mainViewModel.statusBanner.collectAsStateWithLifecycle()
 
     val effectiveCoAdminSession = if (isCoAdminBlocked || isCoAdminAccountActive == false) {
@@ -460,6 +462,7 @@ private fun AuthenticatedTextbookShell(
                             profile = profile,
                             textbooks = textbooks,
                             liveClasses = liveClasses,
+                            studyMaterials = studyMaterials,
                             readingProgressList = readingProgressList,
                             quizAttempts = quizAttempts,
                             announcements = announcements,
@@ -497,6 +500,8 @@ private fun AuthenticatedTextbookShell(
                         LibraryScreen(
                             textbooks = textbooks,
                             readingProgressList = readingProgressList,
+                            activeCategories = activeCategories,
+                            activeSubjects = activeSubjects,
                             onOpenBook = { bookId ->
                                 mainViewModel.selectBookForChapters(bookId)
                                 navController.navigate(Routes.bookDetail(bookId))
@@ -576,8 +581,11 @@ private fun AuthenticatedTextbookShell(
                             coAdmins = coAdmins,
                             liveClasses = liveClasses,
                             videoLectures = studyMaterials.filter { it.category == "Video Lecture" },
-                            textbookCount = textbooks.size,
-                            assessmentCount = assessments.size,
+                            allStudyMaterials = studyMaterials,
+                            textbooks = textbooks,
+                            assessments = assessments,
+                            activeSubjects = activeSubjects,
+                            activeCategories = activeCategories,
                             onBackToUserPanel = {
                                 mainViewModel.clearBlockedNotice()
                                 navController.popBackStack()
@@ -591,26 +599,48 @@ private fun AuthenticatedTextbookShell(
                                 mainViewModel.createCoAdmin(name, pass, done)
                             },
                             onDeleteCoAdmin = { id -> mainViewModel.deleteCoAdmin(id) },
-                            onPublishLiveClass = { t, s, cls, tch, sch, zoom, mid, pc, liveNow, thumbUrl, done ->
-                                mainViewModel.publishLiveClass(t, s, cls, tch, sch, zoom, mid, pc, liveNow, thumbUrl, done)
+                            onPublishLiveClass = { t, s, cls, tch, sch, zoom, mid, pc, liveNow, thumbUrl, showHome, done ->
+                                mainViewModel.publishLiveClass(t, s, cls, tch, sch, zoom, mid, pc, liveNow, thumbUrl, showHome, done)
+                            },
+                            onUpdateLiveClass = { id, t, s, cls, tch, sch, zoom, mid, pc, liveNow, thumbUrl, showHome, done ->
+                                mainViewModel.updateLiveClass(id, t, s, cls, tch, sch, zoom, mid, pc, liveNow, thumbUrl, showHome, done)
                             },
                             onToggleLiveClassStatus = { id, liveNow ->
                                 mainViewModel.toggleLiveClassStatus(id, liveNow)
                             },
+                            onToggleLiveClassShowOnHome = { id, showHome ->
+                                mainViewModel.toggleLiveClassShowOnHome(id, showHome)
+                            },
                             onDeleteLiveClass = { id -> mainViewModel.deleteLiveClass(id) },
-                            onPublishStudyMaterial = { t, cat, s, cls, ch, d, b, url, mins, prem, allowDl, thumbUrl, done ->
-                                mainViewModel.publishStudyMaterial(t, cat, s, cls, ch, d, b, url, mins, prem, allowDl, thumbUrl, done)
+                            onPublishStudyMaterial = { t, cat, s, cls, ch, d, b, url, mins, prem, allowDl, thumbUrl, showHome, done ->
+                                mainViewModel.publishStudyMaterial(t, cat, s, cls, ch, d, b, url, mins, prem, allowDl, thumbUrl, showHome, done)
+                            },
+                            onUpdateStudyMaterial = { mat, t, cat, s, cls, ch, d, b, url, mins, allowDl, thumbUrl, showHome, done ->
+                                mainViewModel.updateStudyMaterial(mat, t, cat, s, cls, ch, d, b, url, mins, allowDl, thumbUrl, showHome, done)
+                            },
+                            onToggleStudyMaterialShowOnHome = { mat, showHome ->
+                                mainViewModel.toggleStudyMaterialShowOnHome(mat, showHome)
                             },
                             onDeleteStudyMaterial = { id -> mainViewModel.deleteStudyMaterial(id) },
                             onPublishTextbook = { title, subj, cls, cat, brd, med, desc, prem, chT, chB, coverUrl, done ->
                                 mainViewModel.publishTextbook(title, subj, cls, cat, brd, med, desc, prem, chT, chB, coverUrl, done)
                             },
+                            onUpdateTextbook = { book, title, subj, cls, cat, brd, med, desc, prem, coverUrl, done ->
+                                mainViewModel.updateTextbook(book, title, subj, cls, cat, brd, med, desc, prem, coverUrl, done)
+                            },
+                            onDeleteTextbook = { id -> mainViewModel.deleteTextbook(id) },
                             onPublishAssessment = { t, s, cls, m, dur, p, opts, ci, exp, done ->
                                 mainViewModel.publishQuickAssessment(t, s, cls, m, dur, p, opts, ci, exp, done)
                             },
+                            onUpdateAssessment = { quiz, t, s, cls, dur, instr, done ->
+                                mainViewModel.updateAssessmentMeta(quiz, t, s, cls, dur, instr, done)
+                            },
+                            onDeleteAssessment = { id -> mainViewModel.deleteAssessment(id) },
                             onPublishAnnouncement = { t, b, cat, aud, done ->
                                 mainViewModel.publishAnnouncement(t, b, cat, aud, done)
                             },
+                            onSaveSubjects = { list -> mainViewModel.saveCatalogSubjects(list) },
+                            onSaveCategories = { list -> mainViewModel.saveCatalogCategories(list) },
                             onSyncCatalogToCloud = { mainViewModel.syncStarterCurriculumToCloud() }
                         )
                     }

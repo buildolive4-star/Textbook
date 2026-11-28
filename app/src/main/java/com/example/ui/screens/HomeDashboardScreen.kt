@@ -88,9 +88,13 @@ import com.example.data.model.Announcement
 import com.example.data.model.LiveClass
 import com.example.data.model.QuizAttempt
 import com.example.data.model.ReadingProgress
+import com.example.data.model.StudyMaterial
 import com.example.data.model.Textbook
 import com.example.data.model.UserProfile
 import com.example.ui.components.AutoRotatingHeroBannerCarousel
+import com.example.ui.components.HomeFeaturedLectureCarousel
+import com.example.ui.components.HomeFeaturedLiveZoomCarousel
+import com.example.ui.components.InAppFullscreenVideoDialog
 import com.example.ui.components.InAppZoomMeetingDialog
 import com.example.ui.components.MetricPillCard
 import com.example.ui.components.SectionHeader
@@ -118,6 +122,7 @@ fun HomeDashboardScreen(
     profile: UserProfile?,
     textbooks: List<Textbook>,
     liveClasses: List<LiveClass>,
+    studyMaterials: List<StudyMaterial>,
     readingProgressList: List<ReadingProgress>,
     quizAttempts: List<QuizAttempt>,
     announcements: List<Announcement>,
@@ -142,11 +147,20 @@ fun HomeDashboardScreen(
     var adminTapCount by remember { mutableIntStateOf(0) }
     var lastTapTimeMs by remember { mutableLongStateOf(0L) }
     var activeZoomLiveClass by remember { mutableStateOf<LiveClass?>(null) }
+    var activeFeaturedLecture by remember { mutableStateOf<StudyMaterial?>(null) }
 
     val progressByBook = readingProgressList.associateBy { it.bookId }
     val continueProgress = readingProgressList.firstOrNull()
     val fallbackBook = textbooks.firstOrNull()
-    val featuredLiveClass = liveClasses.firstOrNull { it.isLiveNow } ?: liveClasses.firstOrNull()
+    val featuredHomeLiveClasses = remember(liveClasses) {
+        liveClasses.filter { it.showOnHome }
+    }
+    val featuredHomeLectures = remember(studyMaterials) {
+        studyMaterials.filter { it.category == "Video Lecture" && it.showOnHome && CoAdminSecurity.isValidHttpsUrl(it.videoUrl) }
+    }
+    val featuredLiveClass = if (featuredHomeLiveClasses.isEmpty()) {
+        liveClasses.firstOrNull { it.isLiveNow } ?: liveClasses.firstOrNull()
+    } else null
 
     val studentName = profile?.displayName?.substringBefore(" ") ?: "Scholar"
     val completedChaptersTotal = readingProgressList.sumOf { it.completedChapters.size }
@@ -339,7 +353,35 @@ fun HomeDashboardScreen(
             )
         }
 
-        // 2. Featured Live Zoom Class Spotlight Banner
+        // 1C. Admin-Pinned 16:9 Live Zoom Classes Carousel (auto-rotates every 3s when >1 item)
+        if (featuredHomeLiveClasses.isNotEmpty()) {
+            item {
+                HomeFeaturedLiveZoomCarousel(
+                    featuredLiveClasses = featuredHomeLiveClasses,
+                    onJoinLiveClass = { live ->
+                        if (CoAdminSecurity.isValidHttpsUrl(live.zoomLink)) {
+                            activeZoomLiveClass = live
+                        } else {
+                            onOpenNotesAndVideos(0)
+                        }
+                    }
+                )
+            }
+        }
+
+        // 1D. Admin-Pinned 16:9 Featured Video Lectures Carousel (auto-rotates every 3s when >1 item)
+        if (featuredHomeLectures.isNotEmpty()) {
+            item {
+                HomeFeaturedLectureCarousel(
+                    featuredLectures = featuredHomeLectures,
+                    onWatchLecture = { lecture ->
+                        activeFeaturedLecture = lecture
+                    }
+                )
+            }
+        }
+
+        // 2. Fallback Live Zoom Class Spotlight Banner (when none pinned to 16:9 Home carousel)
         if (featuredLiveClass != null) {
             item {
                 val isLive = featuredLiveClass.isLiveNow
@@ -863,12 +905,22 @@ fun HomeDashboardScreen(
         item { Spacer(modifier = Modifier.height(14.dp)) }
     }
 
-    // In-App Zoom Live Classroom triggered directly from Home Live Spotlight
+    // In-App Zoom Live Classroom triggered directly from Home Live Spotlight / 16:9 Carousel
     activeZoomLiveClass?.let { liveClass ->
         InAppZoomMeetingDialog(
             liveClass = liveClass,
             studentName = profile?.displayName ?: "Student",
             onDismiss = { activeZoomLiveClass = null }
+        )
+    }
+
+    // In-App Media3 ExoPlayer triggered directly from Home 16:9 Featured Lecture Carousel
+    activeFeaturedLecture?.let { lecture ->
+        InAppFullscreenVideoDialog(
+            title = lecture.title,
+            subtitle = "${lecture.subject} • ${lecture.classLevel}",
+            videoUrl = lecture.videoUrl,
+            onDismiss = { activeFeaturedLecture = null }
         )
     }
 }

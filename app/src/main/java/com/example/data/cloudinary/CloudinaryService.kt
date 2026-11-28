@@ -95,14 +95,28 @@ object CloudinaryService {
     }
 
     /**
-     * Derives an adaptive streaming URL (q_auto, f_mp4) for smoother mobile playback on Android VideoView.
+     * Derives a universally Android-compatible H.264 + AAC MP4 streaming URL so hardware & ExoPlayer
+     * decoders play Cloudinary uploads cleanly across all devices without HEVC/AV1 codec failures.
      */
     fun deriveOptimizedVideoUrl(videoUrl: String): String {
         val trimmed = videoUrl.trim()
         if (!CoAdminSecurity.isCloudinaryUrl(trimmed)) return trimmed
         if (!trimmed.contains("/video/upload/")) return trimmed
-        if (trimmed.contains("/video/upload/f_") || trimmed.contains("/video/upload/q_")) return trimmed
-        return trimmed.replaceFirst("/video/upload/", "/video/upload/q_auto,vc_auto/")
+        val transformed = if (trimmed.contains("/video/upload/f_") || trimmed.contains("/video/upload/vc_")) {
+            trimmed
+        } else {
+            trimmed.replaceFirst("/video/upload/", "/video/upload/f_mp4,vc_h264,ac_aac,q_auto/")
+        }
+        val qIdx = transformed.indexOf('?')
+        val base = if (qIdx >= 0) transformed.substring(0, qIdx) else transformed
+        val query = if (qIdx >= 0) transformed.substring(qIdx) else ""
+        val dotIdx = base.lastIndexOf('.')
+        val slashIdx = base.lastIndexOf('/')
+        return if (dotIdx > slashIdx && !base.endsWith(".mp4", ignoreCase = true) && !base.endsWith(".m3u8", ignoreCase = true)) {
+            base.substring(0, dotIdx) + ".mp4" + query
+        } else {
+            transformed
+        }
     }
 
     /**
@@ -204,12 +218,19 @@ object CloudinaryService {
                 if (!response.isSuccessful) {
                     val cloudErr = parseCloudinaryError(rawBody)
                     val friendly = when {
-                        cloudErr.contains("cloud_name", ignoreCase = true) || response.code == 401 ->
-                            "Cloud Name \"$cleanCloud\" not found on Cloudinary. Please double-check it in Cloudinary Settings above (e.g. lk32chia vs ik32chia)."
-                        cloudErr.contains("preset", ignoreCase = true) ->
-                            "Unsigned Upload Preset \"$cleanPreset\" not found. Verify it is set to Unsigned in Cloudinary Console."
-                        cloudErr.isNotBlank() -> "Cloudinary error: $cloudErr"
-                        else -> "Upload failed (HTTP ${response.code}). Check internet & Cloudinary settings."
+                        cloudErr.contains("cloud_name", ignoreCase = true) ||
+                            cloudErr.contains("Unknown API key", ignoreCase = true) ->
+                            "Cloudinary: \"$cloudErr\". Open Cloudinary Console -> Settings -> API Keys and copy your exact Cloud Name (note: \"ik32chia\" starts with 'i', not 'l')."
+                        cloudErr.contains("preset", ignoreCase = true) ||
+                            cloudErr.contains("unsigned", ignoreCase = true) ||
+                            cloudErr.contains("api_key", ignoreCase = true) ->
+                            "Cloudinary: \"$cloudErr\". Verify Upload Preset \"$cleanPreset\" is saved in Unsigned mode in Cloudinary Console -> Settings -> Upload."
+                        cloudErr.isNotBlank() ->
+                            "Cloudinary error (${response.code}): $cloudErr"
+                        response.code == 401 ->
+                            "Cloud Name \"$cleanCloud\" was rejected (HTTP 401). Check your exact Cloud Name in Cloudinary Console -> Settings -> API Keys."
+                        else ->
+                            "Upload failed (HTTP ${response.code}). Check internet & Cloudinary settings."
                     }
                     return@withContext Result.failure(IOException(friendly))
                 }

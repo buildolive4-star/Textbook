@@ -2,8 +2,6 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import android.widget.MediaController
-import android.widget.VideoView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -93,6 +91,8 @@ import com.example.data.firebase.CoAdminSecurity
 import com.example.data.model.LiveClass
 import com.example.data.model.SavedMaterial
 import com.example.data.model.StudyMaterial
+import com.example.ui.components.InAppExoVideoPlayer
+import com.example.ui.components.InAppFullscreenVideoDialog
 import com.example.ui.components.InAppPdfViewerDialog
 import com.example.ui.components.InAppZoomMeetingDialog
 import com.example.ui.components.SponsoredAdBannerCard
@@ -133,6 +133,7 @@ fun StudyMaterialAndVideosScreen(
     var openedMaterial by remember { mutableStateOf<StudyMaterial?>(null) }
     var activePdfViewerMaterial by remember { mutableStateOf<StudyMaterial?>(null) }
     var activeZoomLiveClass by remember { mutableStateOf<LiveClass?>(null) }
+    var fullscreenVideoMaterial by remember { mutableStateOf<StudyMaterial?>(null) }
 
     val savedIds = remember(savedMaterials) { savedMaterials.map { it.materialId }.toSet() }
     val noteCategories = listOf(
@@ -845,9 +846,6 @@ fun StudyMaterialAndVideosScreen(
             val isVideo = item.category == "Video Lecture"
             val hasCloudVideo = isVideo && CoAdminSecurity.isValidHttpsUrl(item.videoUrl)
             val hasCloudPdf = !isVideo && CloudinaryService.isPdfUrl(item.videoUrl)
-            val streamUrl = remember(item.videoUrl) {
-                CloudinaryService.deriveOptimizedVideoUrl(item.videoUrl)
-            }
             val pdfPreviewThumb = remember(item.thumbnailUrl, item.videoUrl) {
                 item.thumbnailUrl.takeIf { CoAdminSecurity.isValidHttpsUrl(it) }
                     ?: CloudinaryService.derivePdfPreviewThumbnail(item.videoUrl)
@@ -856,8 +854,6 @@ fun StudyMaterialAndVideosScreen(
             var isPlaying by remember(item.id) { mutableStateOf(false) }
             var playbackSpeed by remember(item.id) { mutableFloatStateOf(1.0f) }
             var playbackProgress by remember(item.id) { mutableFloatStateOf(0.12f) }
-            var videoBuffering by remember(item.id) { mutableStateOf(hasCloudVideo) }
-            var videoLoadError by remember(item.id) { mutableStateOf(false) }
 
             LaunchedEffect(isPlaying, playbackSpeed, hasCloudVideo) {
                 while (!hasCloudVideo && isPlaying && playbackProgress < 1f) {
@@ -882,73 +878,25 @@ fun StudyMaterialAndVideosScreen(
                 )
 
                 if (hasCloudVideo) {
-                    // Real Cloudinary Video Stream Player
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.35f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(225.dp)
-                                .background(Color.Black),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (!videoLoadError) {
-                                AndroidView(
-                                    factory = { ctx ->
-                                        VideoView(ctx).apply {
-                                            val controller = MediaController(ctx)
-                                            controller.setAnchorView(this)
-                                            setMediaController(controller)
-                                            setVideoURI(Uri.parse(streamUrl))
-                                            setOnPreparedListener { mp ->
-                                                videoBuffering = false
-                                                mp.isLooping = false
-                                                start()
-                                            }
-                                            setOnErrorListener { _, _, _ ->
-                                                videoBuffering = false
-                                                videoLoadError = true
-                                                true
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            if (videoBuffering && !videoLoadError) {
-                                CircularProgressIndicator(color = ElectricCyan)
-                            }
-                            if (videoLoadError) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.padding(16.dp)
-                                ) {
-                                    Text(
-                                        "In-app player couldn't decode this codec. Tap below to stream directly in HD.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color.White
-                                    )
-                                }
-                            }
+                    // Jetpack Media3 ExoPlayer with H.264/AAC transcoding + auto raw fallback + speed controls
+                    InAppExoVideoPlayer(
+                        title = item.title,
+                        videoUrl = item.videoUrl,
+                        showFullscreenButton = true,
+                        onOpenFullscreen = {
+                            fullscreenVideoMaterial = item
                         }
-                    }
+                    )
 
                     Button(
-                        onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(item.videoUrl))
-                            context.startActivity(intent)
-                        },
+                        onClick = { fullscreenVideoMaterial = item },
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_inapp_fullscreen_video_btn")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Open Fullscreen Video (Cloudinary HD)", fontWeight = FontWeight.Bold)
+                        Text("Watch Fullscreen In-App (HD)", fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 } else if (hasCloudPdf) {
                     // Cloudinary PDF Document Delivery Card
@@ -1155,9 +1103,15 @@ fun StudyMaterialAndVideosScreen(
                     OutlinedButton(
                         onClick = { onToggleSave(item) },
                         shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(if (item.id in savedIds) "Saved" else "Save")
+                        Text(
+                            text = if (item.id in savedIds) "Saved" else "Save",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     OutlinedButton(
                         onClick = {
@@ -1171,11 +1125,17 @@ fun StudyMaterialAndVideosScreen(
                             )
                         },
                         shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f).testTag("share_material_link_button")
                     ) {
-                        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Share Link")
+                        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Share",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     Button(
                         onClick = {
@@ -1183,16 +1143,32 @@ fun StudyMaterialAndVideosScreen(
                             onOpenPractice()
                         },
                         shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Filled.Quiz, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.Quiz, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Quiz")
+                        Text(
+                            text = "Quiz",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
             }
         }
+    }
+
+    // Fullscreen In-App Media3 ExoPlayer Dialog
+    fullscreenVideoMaterial?.let { vid ->
+        InAppFullscreenVideoDialog(
+            title = vid.title,
+            subtitle = "${vid.subject} • ${vid.classLevel}",
+            videoUrl = vid.videoUrl,
+            onDismiss = { fullscreenVideoMaterial = null }
+        )
     }
 
     // Native In-App Protected PDF Viewer Dialog

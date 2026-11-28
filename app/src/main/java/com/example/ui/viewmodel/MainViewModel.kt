@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.Announcement
 import com.example.data.model.Assessment
+import com.example.data.model.CatalogConfig
 import com.example.data.model.Chapter
 import com.example.data.model.CoAdminAccount
 import com.example.data.model.CoAdminSession
@@ -90,11 +91,37 @@ class MainViewModel(
                 initialValue = UiState.Loading
             )
 
+    val catalogConfig: StateFlow<CatalogConfig> =
+        repository.observeCatalogConfig(currentUserId)
+            .catch { error ->
+                if (error is CancellationException && error.cause !is FirebaseFirestoreException) throw error
+                Log.w(TAG, "Catalog config error", error)
+                emit(CatalogConfig())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), CatalogConfig())
+
+    val activeSubjects: StateFlow<List<String>> = catalogConfig
+        .map { cfg -> cfg.subjects.ifEmpty { CurriculumCatalog.allSubjects } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), CurriculumCatalog.allSubjects)
+
+    val activeCategories: StateFlow<List<String>> = catalogConfig
+        .map { cfg -> cfg.categories.ifEmpty { CurriculumCatalog.categories.filterNot { it == "All" } } }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            CurriculumCatalog.categories.filterNot { it == "All" }
+        )
+
     val userProfileState: StateFlow<UiState<UserProfile?>> =
         repository.observeUserProfile(currentUserId).toSafeUiState("profile")
 
-    val textbooksState: StateFlow<UiState<List<Textbook>>> =
-        repository.observePublishedTextbooks(currentUserId).toSafeUiState("textbooks")
+    val textbooksState: StateFlow<UiState<List<Textbook>>> = combine(
+        repository.observePublishedTextbooks(currentUserId),
+        catalogConfig
+    ) { books, cfg ->
+        val hidden = cfg.hiddenItemIds.toSet()
+        books.filterNot { it.id in hidden }
+    }.toSafeUiState("textbooks")
 
     val activeBookChapters: StateFlow<List<Chapter>> = _selectedBookIdForChapters
         .flatMapLatest { bookId ->
@@ -150,41 +177,53 @@ class MainViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
-    val studyMaterials: StateFlow<List<StudyMaterial>> =
+    val studyMaterials: StateFlow<List<StudyMaterial>> = combine(
         repository.observePublishedStudyMaterials(currentUserId)
             .catch { error ->
                 if (error is CancellationException && error.cause !is FirebaseFirestoreException) throw error
                 emit(CurriculumCatalog.starterStudyMaterials)
-            }
-            .stateIn(
-                viewModelScope,
-                SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-                CurriculumCatalog.starterStudyMaterials
-            )
+            },
+        catalogConfig
+    ) { list, cfg ->
+        val hidden = cfg.hiddenItemIds.toSet()
+        list.filterNot { it.id in hidden }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        CurriculumCatalog.starterStudyMaterials
+    )
 
-    val assessments: StateFlow<List<Assessment>> =
+    val assessments: StateFlow<List<Assessment>> = combine(
         repository.observePublishedAssessments(currentUserId)
             .catch { error ->
                 if (error is CancellationException && error.cause !is FirebaseFirestoreException) throw error
                 emit(CurriculumCatalog.starterAssessments)
-            }
-            .stateIn(
-                viewModelScope,
-                SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-                CurriculumCatalog.starterAssessments
-            )
+            },
+        catalogConfig
+    ) { list, cfg ->
+        val hidden = cfg.hiddenItemIds.toSet()
+        list.filterNot { it.id in hidden }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        CurriculumCatalog.starterAssessments
+    )
 
-    val announcements: StateFlow<List<Announcement>> =
+    val announcements: StateFlow<List<Announcement>> = combine(
         repository.observePublishedAnnouncements(currentUserId)
             .catch { error ->
                 if (error is CancellationException && error.cause !is FirebaseFirestoreException) throw error
                 emit(CurriculumCatalog.starterAnnouncements)
-            }
-            .stateIn(
-                viewModelScope,
-                SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-                CurriculumCatalog.starterAnnouncements
-            )
+            },
+        catalogConfig
+    ) { list, cfg ->
+        val hidden = cfg.hiddenItemIds.toSet()
+        list.filterNot { it.id in hidden }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        CurriculumCatalog.starterAnnouncements
+    )
 
     val savedMaterials: StateFlow<List<SavedMaterial>> =
         repository.observeSavedMaterials(currentUserId)
@@ -489,6 +528,63 @@ class MainViewModel(
         }
     }
 
+    fun saveCatalogSubjects(subjects: List<String>, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            val res = repository.saveCatalogSubjects(subjects)
+            if (res.isSuccess) {
+                _statusBanner.value = "Subjects updated across the entire app!"
+                onComplete()
+            } else {
+                _statusBanner.value = res.exceptionOrNull()?.localizedMessage ?: "Could not update subjects"
+            }
+        }
+    }
+
+    fun saveCatalogCategories(categories: List<String>, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            val res = repository.saveCatalogCategories(categories)
+            if (res.isSuccess) {
+                _statusBanner.value = "Categories updated across the entire app!"
+                onComplete()
+            } else {
+                _statusBanner.value = res.exceptionOrNull()?.localizedMessage ?: "Could not update categories"
+            }
+        }
+    }
+
+    fun updateTextbook(
+        existing: Textbook,
+        title: String,
+        subject: String,
+        classLevel: String,
+        category: String,
+        board: String,
+        medium: String,
+        description: String,
+        premiumOnly: Boolean,
+        coverImageUrl: String,
+        onComplete: () -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = repository.upsertTextbook(
+                existing, title, subject, classLevel, category, board, medium, description, premiumOnly, coverImageUrl
+            )
+            if (res.isSuccess) {
+                _statusBanner.value = "Textbook updated live!"
+                onComplete()
+            } else {
+                _statusBanner.value = res.exceptionOrNull()?.localizedMessage ?: "Could not update textbook"
+            }
+        }
+    }
+
+    fun deleteTextbook(bookId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteTextbook(bookId)
+            _statusBanner.value = if (res.isSuccess) "Textbook removed from catalog" else "Could not remove textbook"
+        }
+    }
+
     fun publishStudyMaterial(
         title: String,
         category: String,
@@ -502,19 +598,59 @@ class MainViewModel(
         premiumOnly: Boolean,
         allowDownload: Boolean = true,
         thumbnailUrl: String = "",
+        showOnHome: Boolean = false,
         onComplete: () -> Unit
     ) {
         viewModelScope.launch {
             val res = repository.publishStudyMaterial(
                 title, category, subject, classLevel, chapterTitle,
-                description, contentBody, videoUrl, videoDurationMinutes, premiumOnly, allowDownload, thumbnailUrl
+                description, contentBody, videoUrl, videoDurationMinutes, premiumOnly, allowDownload, thumbnailUrl, showOnHome
             )
             if (res.isSuccess) {
-                _statusBanner.value = "$category published to students!"
+                _statusBanner.value = if (showOnHome) "$category published & pinned to Home Page!" else "$category published to students!"
                 onComplete()
             } else {
                 _statusBanner.value = res.exceptionOrNull()?.localizedMessage
                     ?: "Admin permission required. Your access may have been blocked."
+            }
+        }
+    }
+
+    fun updateStudyMaterial(
+        existing: StudyMaterial,
+        title: String,
+        category: String,
+        subject: String,
+        classLevel: String,
+        chapterTitle: String,
+        description: String,
+        contentBody: String,
+        videoUrl: String,
+        videoDurationMinutes: Int,
+        allowDownload: Boolean,
+        thumbnailUrl: String,
+        showOnHome: Boolean,
+        onComplete: () -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = repository.upsertStudyMaterial(
+                existing, title, category, subject, classLevel, chapterTitle, description,
+                contentBody, videoUrl, videoDurationMinutes, allowDownload, thumbnailUrl, showOnHome
+            )
+            if (res.isSuccess) {
+                _statusBanner.value = "$category updated live!"
+                onComplete()
+            } else {
+                _statusBanner.value = res.exceptionOrNull()?.localizedMessage ?: "Could not update item"
+            }
+        }
+    }
+
+    fun toggleStudyMaterialShowOnHome(item: StudyMaterial, showOnHome: Boolean) {
+        viewModelScope.launch {
+            val res = repository.toggleStudyMaterialShowOnHome(item, showOnHome)
+            if (res.isSuccess) {
+                _statusBanner.value = if (showOnHome) "Pinned to Home Featured Lectures!" else "Removed from Home Page"
             }
         }
     }
@@ -537,19 +673,49 @@ class MainViewModel(
         passcode: String,
         isLiveNow: Boolean,
         thumbnailUrl: String = "",
+        showOnHome: Boolean = false,
         onComplete: () -> Unit
     ) {
         viewModelScope.launch {
             val res = repository.publishLiveClass(
                 title, subject, classLevel, teacherName, scheduleLabel,
-                zoomLink, meetingId, passcode, isLiveNow, thumbnailUrl
+                zoomLink, meetingId, passcode, isLiveNow, thumbnailUrl, showOnHome
             )
             if (res.isSuccess) {
-                _statusBanner.value = if (isLiveNow) "Zoom Live Class is LIVE now!" else "Zoom Live Class scheduled!"
+                _statusBanner.value = if (showOnHome) "Zoom Live Class published & pinned to Home Page!" else if (isLiveNow) "Zoom Live Class is LIVE now!" else "Zoom Live Class scheduled!"
                 onComplete()
             } else {
                 _statusBanner.value = res.exceptionOrNull()?.localizedMessage
                     ?: "Could not publish live class."
+            }
+        }
+    }
+
+    fun updateLiveClass(
+        liveId: String,
+        title: String,
+        subject: String,
+        classLevel: String,
+        teacherName: String,
+        scheduleLabel: String,
+        zoomLink: String,
+        meetingId: String,
+        passcode: String,
+        isLiveNow: Boolean,
+        thumbnailUrl: String,
+        showOnHome: Boolean,
+        onComplete: () -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = repository.updateLiveClass(
+                liveId, title, subject, classLevel, teacherName, scheduleLabel,
+                zoomLink, meetingId, passcode, isLiveNow, thumbnailUrl, showOnHome
+            )
+            if (res.isSuccess) {
+                _statusBanner.value = "Live class updated!"
+                onComplete()
+            } else {
+                _statusBanner.value = res.exceptionOrNull()?.localizedMessage ?: "Could not update live class."
             }
         }
     }
@@ -563,10 +729,39 @@ class MainViewModel(
         }
     }
 
+    fun toggleLiveClassShowOnHome(liveId: String, showOnHome: Boolean) {
+        viewModelScope.launch {
+            val res = repository.toggleLiveClassShowOnHome(liveId, showOnHome)
+            if (res.isSuccess) {
+                _statusBanner.value = if (showOnHome) "Pinned to Home Page Live Carousel!" else "Removed from Home Page"
+            }
+        }
+    }
+
     fun deleteLiveClass(liveId: String) {
         viewModelScope.launch {
             val res = repository.deleteLiveClass(liveId)
             _statusBanner.value = if (res.isSuccess) "Live class removed" else "Could not remove live class"
+        }
+    }
+
+    fun updateAssessmentMeta(
+        existing: Assessment,
+        title: String,
+        subject: String,
+        classLevel: String,
+        durationMinutes: Int,
+        instructions: String,
+        onComplete: () -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = repository.upsertAssessmentMeta(existing, title, subject, classLevel, durationMinutes, instructions)
+            if (res.isSuccess) {
+                _statusBanner.value = "Quiz / Test updated!"
+                onComplete()
+            } else {
+                _statusBanner.value = res.exceptionOrNull()?.localizedMessage ?: "Could not update quiz"
+            }
         }
     }
 

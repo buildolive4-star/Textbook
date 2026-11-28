@@ -182,6 +182,7 @@ data class StudyMaterial(
     val thumbnailUrl: String = "",
     val videoDurationMinutes: Long = 0L,
     val allowDownload: Boolean = true,
+    val showOnHome: Boolean = false,
     val premiumOnly: Boolean = false,
     val published: Boolean = true,
     val createdBy: String = "system",
@@ -202,6 +203,7 @@ data class LiveClass(
     val thumbnailUrl: String = "",
     val meetingId: String = "",
     val passcode: String = "",
+    val showOnHome: Boolean = false,
     val isLiveNow: Boolean = false,
     val published: Boolean = true,
     val createdBy: String = "system",
@@ -306,4 +308,15 @@ data class SubscriptionPlan(
     val durationLabel: String,
     val badge: String?,
     val features: List<String>
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CatalogConfig(
+    @DocumentId val id: String = "main",
+    val subjects: List<String> = emptyList(),
+    val categories: List<String> = emptyList(),
+    val hiddenItemIds: List<String> = emptyList(),
+    val updatedBy: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
 )
