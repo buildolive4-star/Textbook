@@ -81,6 +81,7 @@ fun AiTeacherScreen(
     val pendingParagraph by viewModel.pendingParagraphContext.collectAsStateWithLifecycle()
 
     var inputText by remember { mutableStateOf("") }
+    var lastSubmittedPrompt by remember { mutableStateOf("") }
     var showAiLangSheet by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
@@ -288,12 +289,39 @@ fun AiTeacherScreen(
                             color = MaterialTheme.colorScheme.errorContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = state.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(14.dp)
-                            )
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = state.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                if (lastSubmittedPrompt.isNotBlank()) {
+                                    Surface(
+                                        onClick = {
+                                            viewModel.askTeacher(
+                                                question = lastSubmittedPrompt,
+                                                studentClass = studentClass,
+                                                board = board,
+                                                isPremium = isPremium,
+                                                queriesUsedToday = queriesToday
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = NavyPrimary
+                                    ) {
+                                        Text(
+                                            text = "Retry Question",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -435,6 +463,7 @@ fun AiTeacherScreen(
                                 if (!pendingParagraph.isNullOrBlank()) "Explain this paragraph simply." else ""
                             }
                             if (prompt.isNotBlank()) {
+                                lastSubmittedPrompt = prompt
                                 inputText = ""
                                 viewModel.askTeacher(
                                     question = prompt,

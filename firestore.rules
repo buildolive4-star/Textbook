@@ -214,6 +214,7 @@ service cloud.firestore {
         data.description is string && data.description.size() >= 1 && data.description.size() <= 600 &&
         data.contentBody is string && data.contentBody.size() >= 1 && data.contentBody.size() <= 6000 &&
         (!('videoUrl' in data) || data.videoUrl == '' || isHttpsUrl(data.videoUrl, 1000)) &&
+        (!('allowDownload' in data) || data.allowDownload is bool) &&
         data.videoDurationMinutes is int && data.videoDurationMinutes >= 0 && data.videoDurationMinutes <= 240 &&
         data.premiumOnly is bool &&
         data.published is bool &&
@@ -584,8 +585,8 @@ service cloud.firestore {
         ]) &&
         incoming().keys().hasOnly([
           'title', 'category', 'subject', 'classLevel', 'chapterTitle',
-          'description', 'contentBody', 'videoUrl', 'videoDurationMinutes', 'premiumOnly',
-          'published', 'createdBy', 'createdAt', 'updatedAt'
+          'description', 'contentBody', 'videoUrl', 'videoDurationMinutes', 'allowDownload',
+          'premiumOnly', 'published', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidStudyMaterial(incoming());
 
@@ -597,8 +598,8 @@ service cloud.firestore {
           isAdmin() ||
           ((isTeacher() || isActiveCoAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'category', 'subject', 'classLevel', 'chapterTitle',
-            'description', 'contentBody', 'videoUrl', 'videoDurationMinutes', 'premiumOnly',
-            'published', 'updatedAt'
+            'description', 'contentBody', 'videoUrl', 'videoDurationMinutes', 'allowDownload',
+            'premiumOnly', 'published', 'updatedAt'
           ]))
         );
 
@@ -670,6 +671,39 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(assessmentId) && isEducator();
+
+      // Group Exam & Test Series Live Leaderboard Rankings
+      match /leaderboard/{uid} {
+        allow get, list: if isSignedIn() && isValidId(assessmentId);
+        allow create, update: if isValidId(assessmentId) &&
+          isValidId(uid) &&
+          isOwner(uid) &&
+          incoming().userId == uid &&
+          incoming().assessmentId == assessmentId &&
+          incoming().keys().hasAll([
+            'userId', 'assessmentId', 'displayName', 'examGoal',
+            'scoreMarks', 'maxMarks', 'scorePercent',
+            'correctCount', 'incorrectCount', 'durationSeconds', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'assessmentId', 'displayName', 'examGoal',
+            'scoreMarks', 'maxMarks', 'scorePercent',
+            'correctCount', 'incorrectCount', 'attemptedCount', 'totalQuestions',
+            'durationSeconds', 'updatedAt'
+          ]) &&
+          incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 80 &&
+          incoming().examGoal is string && incoming().examGoal.size() >= 1 && incoming().examGoal.size() <= 40 &&
+          incoming().scoreMarks is int && incoming().scoreMarks >= 0 && incoming().scoreMarks <= 1000 &&
+          incoming().maxMarks is int && incoming().maxMarks >= 1 && incoming().maxMarks <= 1000 &&
+          incoming().scorePercent is int && incoming().scorePercent >= 0 && incoming().scorePercent <= 100 &&
+          incoming().correctCount is int && incoming().correctCount >= 0 && incoming().correctCount <= 200 &&
+          incoming().incorrectCount is int && incoming().incorrectCount >= 0 && incoming().incorrectCount <= 200 &&
+          (!('attemptedCount' in incoming()) || (incoming().attemptedCount is int && incoming().attemptedCount >= 0 && incoming().attemptedCount <= 200)) &&
+          (!('totalQuestions' in incoming()) || (incoming().totalQuestions is int && incoming().totalQuestions >= 1 && incoming().totalQuestions <= 200)) &&
+          incoming().durationSeconds is int && incoming().durationSeconds >= 0 && incoming().durationSeconds <= 14400 &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isValidId(assessmentId) && isValidId(uid) && (isOwner(uid) || isAdmin());
+      }
     }
 
     match /announcements/{announcementId} {

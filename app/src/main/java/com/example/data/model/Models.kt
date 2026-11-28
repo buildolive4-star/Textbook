@@ -179,6 +179,7 @@ data class StudyMaterial(
     val contentBody: String = "",
     val videoUrl: String = "",
     val videoDurationMinutes: Long = 0L,
+    val allowDownload: Boolean = true,
     val premiumOnly: Boolean = false,
     val published: Boolean = true,
     val createdBy: String = "system",
@@ -289,6 +290,8 @@ data class LeaderboardEntry(
     val scorePercent: Long = 0L,
     val correctCount: Long = 0L,
     val incorrectCount: Long = 0L,
+    val attemptedCount: Long = 0L,
+    val totalQuestions: Long = 0L,
     val durationSeconds: Long = 0L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

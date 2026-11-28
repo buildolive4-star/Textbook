@@ -531,6 +531,7 @@ class TextbookRepository(
         scorePercent: Int,
         correctCount: Int,
         incorrectCount: Int,
+        totalQuestions: Int,
         durationSeconds: Int
     ): Result<Unit> {
         var path = "assessments/$assessmentId/leaderboard"
@@ -540,6 +541,10 @@ class TextbookRepository(
             path = "assessments/$safeAssessmentId/leaderboard/$uid"
             val safeMax = maxMarks.coerceIn(1, 1000)
             val safeScore = scoreMarks.coerceIn(0, safeMax)
+            val safeCorrect = correctCount.coerceIn(0, 200)
+            val safeIncorrect = incorrectCount.coerceIn(0, 200)
+            val safeAttempted = (safeCorrect + safeIncorrect).coerceIn(0, 200)
+            val safeTotalQ = totalQuestions.coerceIn(1, 200)
             val payload = mapOf(
                 "userId" to uid,
                 "assessmentId" to safeAssessmentId,
@@ -548,8 +553,10 @@ class TextbookRepository(
                 "scoreMarks" to safeScore.toLong(),
                 "maxMarks" to safeMax.toLong(),
                 "scorePercent" to scorePercent.coerceIn(0, 100).toLong(),
-                "correctCount" to correctCount.coerceIn(0, 200).toLong(),
-                "incorrectCount" to incorrectCount.coerceIn(0, 200).toLong(),
+                "correctCount" to safeCorrect.toLong(),
+                "incorrectCount" to safeIncorrect.toLong(),
+                "attemptedCount" to safeAttempted.toLong(),
+                "totalQuestions" to safeTotalQ.toLong(),
                 "durationSeconds" to durationSeconds.coerceIn(0, 14400).toLong(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -808,6 +815,22 @@ class TextbookRepository(
         )
     }
 
+    /**
+     * Real-time listener on the coAdmins/{coAdminId} document so that the instant Main Admin
+     * deletes or disables an account, any active session inside AdminPanelScreen is blocked immediately.
+     */
+    fun observeCoAdminAccountActive(userId: String, coAdminId: String): Flow<Boolean> = flow {
+        val path = "coAdmins/$coAdminId"
+        emitAll(
+            db.collection("coAdmins").document(coAdminId)
+                .snapshots()
+                .map { snap ->
+                    snap.exists() && snap.getBoolean("active") == true
+                }
+                .logFirestoreErrors(userId, OperationType.GET, path)
+        )
+    }
+
     // --- 8. Teacher & Admin Panel Cloud Publishing Operations ---
 
     suspend fun publishTextbookWithChapter(
@@ -891,14 +914,15 @@ class TextbookRepository(
         contentBody: String,
         videoUrl: String = "",
         videoDurationMinutes: Int,
-        premiumOnly: Boolean
+        premiumOnly: Boolean,
+        allowDownload: Boolean = true
     ): Result<Unit> {
         var path = "studyMaterials"
         return try {
             val uid = requireUserId()
             val cleanVideoUrl = videoUrl.trim()
             if (cleanVideoUrl.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanVideoUrl)) {
-                return Result.failure(IllegalArgumentException("Please enter a valid https:// Cloudinary video link."))
+                return Result.failure(IllegalArgumentException("Please enter a valid https:// Cloudinary media link."))
             }
             val docId = "mat_${UUID.randomUUID().toString().replace("-", "").take(10)}"
             path = "studyMaterials/$docId"
@@ -911,6 +935,7 @@ class TextbookRepository(
                 "description" to description.trim().ifBlank { title.trim() }.take(600),
                 "contentBody" to contentBody.trim().ifBlank { title.trim() }.take(6000),
                 "videoDurationMinutes" to videoDurationMinutes.coerceIn(0, 240).toLong(),
+                "allowDownload" to allowDownload,
                 "premiumOnly" to premiumOnly,
                 "published" to true,
                 "createdBy" to uid,
@@ -1078,23 +1103,23 @@ class TextbookRepository(
         }
     }
 
-    suspend fun verifyAndActivateCoAdmin(name: String, password: String): Result<String> {
+    suspend fun verifyAndActivateCoAdmin(name: String, password: String): Result<CoAdminSession> {
         var path = "coAdmins"
         return try {
             val uid = requireUserId()
             val docId = CoAdminSecurity.buildCoAdminDocId(name)
             if (docId.isEmpty() || password.isBlank()) {
-                return Result.failure(IllegalArgumentException("Enter both Co-Admin Name and Password."))
+                return Result.failure(IllegalArgumentException("Enter both Admin Name and Password."))
             }
             path = "coAdmins/$docId"
             val snap = db.collection("coAdmins").document(docId).get().await()
             if (!snap.exists()) {
-                return Result.failure(IllegalArgumentException("Invalid Co-Admin name or password."))
+                return Result.failure(IllegalArgumentException("Account blocked or invalid admin credentials."))
             }
             val account = snap.toObject(CoAdminAccount::class.java)
-                ?: return Result.failure(IllegalArgumentException("Invalid Co-Admin record."))
+                ?: return Result.failure(IllegalArgumentException("Invalid admin account record."))
             if (!account.active) {
-                return Result.failure(IllegalArgumentException("This Co-Admin account has been disabled."))
+                return Result.failure(IllegalArgumentException("Your admin account has been blocked."))
             }
 
             val (derivedProof, matches) = withContext(Dispatchers.Default) {
@@ -1103,7 +1128,7 @@ class TextbookRepository(
                 proof to CoAdminSecurity.constantTimeEquals(digest, account.proofDigest)
             }
             if (!matches) {
-                return Result.failure(IllegalArgumentException("Invalid Co-Admin name or password."))
+                return Result.failure(IllegalArgumentException("Invalid admin name or password."))
             }
 
             // Write cryptographically verified Co-Admin session (re-verified server-side in firestore.rules!)
@@ -1117,7 +1142,14 @@ class TextbookRepository(
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-            Result.success(account.name)
+            Result.success(
+                CoAdminSession(
+                    uid = uid,
+                    coAdminId = docId,
+                    coAdminName = account.name,
+                    authProof = derivedProof
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

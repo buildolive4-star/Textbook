@@ -27,9 +27,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,17 +62,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.Assessment
+import com.example.data.model.LeaderboardEntry
 import com.example.data.model.QuizAttempt
+import com.example.ui.components.SponsoredAdBannerCard
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.subjectColor
+import com.example.util.ContentShareHelper
 import kotlinx.coroutines.delay
 
 private sealed interface PracticeStage {
@@ -96,6 +103,11 @@ private sealed interface PracticeStage {
 fun QuizAndExamScreen(
     assessments: List<Assessment>,
     attempts: List<QuizAttempt>,
+    leaderboardEntries: List<LeaderboardEntry> = emptyList(),
+    currentUserId: String = "",
+    isPaidUser: Boolean = false,
+    onSelectAssessmentForLeaderboard: (String) -> Unit = {},
+    onOpenSubscriptions: () -> Unit = {},
     onRecordAttempt: (
         assessment: Assessment,
         correctCount: Int,
@@ -109,8 +121,10 @@ fun QuizAndExamScreen(
     ) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
     var stage by remember { mutableStateOf<PracticeStage>(PracticeStage.Hub) }
     var hubTab by remember { mutableIntStateOf(0) } // 0 = Practice Quizzes, 1 = Online Exams
+    var leaderboardSheetAssessment by remember { mutableStateOf<Assessment?>(null) }
 
     BackHandler(enabled = stage !is PracticeStage.Hub) {
         stage = PracticeStage.Hub
@@ -252,20 +266,60 @@ fun QuizAndExamScreen(
                                     }
                                 }
 
-                                Button(
-                                    onClick = {
-                                        stage = if (item.mode == "EXAM") {
-                                            PracticeStage.Instructions(item)
-                                        } else {
-                                            PracticeStage.Active(item)
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(if (item.mode == "EXAM") "View Instructions & Start Exam" else "Start Practice Quiz")
+                                    Button(
+                                        onClick = {
+                                            stage = if (item.mode == "EXAM") {
+                                                PracticeStage.Instructions(item)
+                                            } else {
+                                                PracticeStage.Active(item)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(if (item.mode == "EXAM") "Start Exam" else "Start Quiz", fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            onSelectAssessmentForLeaderboard(item.id)
+                                            leaderboardSheetAssessment = item
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.testTag("view_rankings_${item.id}")
+                                    ) {
+                                        Icon(Icons.Filled.EmojiEvents, contentDescription = "Group Exam Rankings", tint = AmberAccent, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Ranks", fontWeight = FontWeight.SemiBold)
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            ContentShareHelper.shareTestSeries(
+                                                context = context,
+                                                assessmentId = item.id,
+                                                title = item.title,
+                                                subject = item.subject,
+                                                totalMarks = item.totalMarks
+                                            )
+                                        }
+                                    ) {
+                                        Icon(Icons.Filled.Share, contentDescription = "Share Test Link", tint = NavyPrimary)
+                                    }
                                 }
                             }
+                        }
+                    }
+
+                    if (!isPaidUser) {
+                        item {
+                            SponsoredAdBannerCard(
+                                isPaidUser = false,
+                                onUpgradeClick = onOpenSubscriptions
+                            )
                         }
                     }
                 }
@@ -449,6 +503,28 @@ fun QuizAndExamScreen(
                     }
                 }
 
+                // Live Group Exam Ranking Leaderboard (Marks, Attempted Qs, Time Taken)
+                item {
+                    LaunchedEffect(current.assessment.id) {
+                        onSelectAssessmentForLeaderboard(current.assessment.id)
+                    }
+                    GroupExamLeaderboardCard(
+                        assessmentTitle = current.assessment.title,
+                        totalQuestions = current.assessment.questions.size,
+                        entries = leaderboardEntries,
+                        currentUserId = currentUserId,
+                        onShareChallenge = {
+                            ContentShareHelper.shareTestSeries(
+                                context = context,
+                                assessmentId = current.assessment.id,
+                                title = current.assessment.title,
+                                subject = current.assessment.subject,
+                                totalMarks = current.assessment.totalMarks
+                            )
+                        }
+                    )
+                }
+
                 if (current.weakTopics.isNotEmpty()) {
                     item {
                         Card(
@@ -526,6 +602,198 @@ fun QuizAndExamScreen(
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Text("Back to Quiz & Exam Hub")
+                    }
+                }
+            }
+        }
+    }
+
+    // Live Group Exam Rankings Bottom Sheet from Hub
+    leaderboardSheetAssessment?.let { exam ->
+        ModalBottomSheet(onDismissRequest = { leaderboardSheetAssessment = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GroupExamLeaderboardCard(
+                    assessmentTitle = exam.title,
+                    totalQuestions = exam.questions.size,
+                    entries = leaderboardEntries,
+                    currentUserId = currentUserId,
+                    onShareChallenge = {
+                        ContentShareHelper.shareTestSeries(
+                            context = context,
+                            assessmentId = exam.id,
+                            title = exam.title,
+                            subject = exam.subject,
+                            totalMarks = exam.totalMarks
+                        )
+                    }
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupExamLeaderboardCard(
+    assessmentTitle: String,
+    totalQuestions: Int,
+    entries: List<LeaderboardEntry>,
+    currentUserId: String,
+    onShareChallenge: () -> Unit
+) {
+    val myRankIndex = entries.indexOfFirst { it.userId == currentUserId }
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth().testTag("group_exam_leaderboard_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = AmberAccent, modifier = Modifier.size(24.dp))
+                    Column {
+                        Text(
+                            text = "Group Exam Rankings",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (myRankIndex >= 0) "Your Rank: #${myRankIndex + 1} of ${entries.size} Candidates"
+                            else "${entries.size} Candidates Ranked • $assessmentTitle",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = onShareChallenge,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Invite", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (entries.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "No candidates have submitted this test yet. Complete the test or invite your batch via the Share Link button to populate live group rankings!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            } else {
+                entries.take(25).forEachIndexed { idx, entry ->
+                    val rank = idx + 1
+                    val isMe = entry.userId == currentUserId
+                    val attempted = if (entry.attemptedCount > 0L) entry.attemptedCount else (entry.correctCount + entry.incorrectCount)
+                    val totalQ = if (entry.totalQuestions > 0L) entry.totalQuestions else totalQuestions.toLong().coerceAtLeast(1L)
+                    val mins = entry.durationSeconds / 60
+                    val secs = entry.durationSeconds % 60
+                    val timeFormatted = if (mins > 0) "${mins}m ${secs}s" else "${secs}s"
+                    val medalColor = when (rank) {
+                        1 -> Color(0xFFD97706) // Gold
+                        2 -> Color(0xFF64748B) // Silver
+                        3 -> Color(0xFFB45309) // Bronze
+                        else -> NavyPrimary
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isMe) NavyPrimary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = medalColor,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "#$rank",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = entry.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (isMe) {
+                                        Surface(shape = CircleShape, color = EmeraldSecondary) {
+                                            Text(
+                                                text = "YOU",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = "Attempted: $attempted/$totalQ Qs (✓${entry.correctCount} • ✗${entry.incorrectCount}) • Time: $timeFormatted",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "${entry.scoreMarks}/${entry.maxMarks}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = NavyPrimary
+                                )
+                                Text(
+                                    text = "${entry.scorePercent}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EmeraldSecondary
+                                )
+                            }
+                        }
                     }
                 }
             }

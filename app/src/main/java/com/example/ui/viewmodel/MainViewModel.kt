@@ -31,9 +31,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -49,7 +52,14 @@ class MainViewModel(
 ) : ViewModel() {
 
     val isMainAdmin: Boolean = repository.isCurrentUserBootstrappedAdmin()
-    val isEducatorOrAdmin: Boolean get() = isMainAdmin || coAdminSession.value != null
+
+    private val _coAdminBlocked = MutableStateFlow(false)
+    val isCoAdminBlocked: StateFlow<Boolean> = _coAdminBlocked.asStateFlow()
+
+    private val _verifiedCoAdminSession = MutableStateFlow<CoAdminSession?>(null)
+    val verifiedCoAdminSession: StateFlow<CoAdminSession?> = _verifiedCoAdminSession.asStateFlow()
+
+    val isEducatorOrAdmin: Boolean get() = isMainAdmin || ((coAdminSession.value ?: _verifiedCoAdminSession.value) != null && isCoAdminAccountActive.value != false && !_coAdminBlocked.value)
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
@@ -193,13 +203,58 @@ class MainViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
-    val coAdminSession: StateFlow<CoAdminSession?> =
+    val coAdminSession: StateFlow<CoAdminSession?> = combine(
         repository.observeCoAdminSession(currentUserId)
             .catch { error ->
                 if (error is CancellationException && error.cause !is FirebaseFirestoreException) throw error
                 emit(null)
             }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+            .onStart { emit(null) },
+        _verifiedCoAdminSession,
+        _coAdminBlocked
+    ) { remoteSession, localSession, blocked ->
+        if (blocked) null else (remoteSession ?: localSession)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val isCoAdminAccountActive: StateFlow<Boolean?> = coAdminSession
+        .flatMapLatest { session ->
+            if (session == null || session.coAdminId.isBlank()) {
+                flowOf<Boolean?>(null)
+            } else {
+                repository.observeCoAdminAccountActive(currentUserId, session.coAdminId)
+                    .map<Boolean, Boolean?> { it }
+                    .catch { error ->
+                        if (error is CancellationException && error.cause !is FirebaseFirestoreException) throw error
+                        emit(false)
+                    }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    init {
+        // Real-time live revocation watcher: declared AFTER coAdminSession so it is safely initialized
+        if (!isMainAdmin) {
+            viewModelScope.launch {
+                coAdminSession.collectLatest { session ->
+                    if (session != null && session.coAdminId.isNotBlank()) {
+                        repository.observeCoAdminAccountActive(currentUserId, session.coAdminId)
+                            .catch { error ->
+                                if (error is CancellationException && error.cause !is FirebaseFirestoreException) throw error
+                                emit(false)
+                            }
+                            .collect { isActive ->
+                                if (!isActive) {
+                                    _verifiedCoAdminSession.value = null
+                                    _coAdminBlocked.value = true
+                                    _statusBanner.value = "Your admin access has been blocked."
+                                    repository.lockCoAdminSession()
+                                }
+                            }
+                    }
+                }
+            }
+        }
+    }
 
     val coAdmins: StateFlow<List<CoAdminAccount>> =
         if (isMainAdmin) {
@@ -240,6 +295,10 @@ class MainViewModel(
 
     fun clearBanner() {
         _statusBanner.value = null
+    }
+
+    fun clearBlockedNotice() {
+        _coAdminBlocked.value = false
     }
 
     fun saveAcademicPreferences(
@@ -380,6 +439,7 @@ class MainViewModel(
                 scorePercent = scorePercent,
                 correctCount = correctCount,
                 incorrectCount = incorrectCount,
+                totalQuestions = assessment.questions.size.coerceAtLeast(1),
                 durationSeconds = durationSeconds
             )
             if (res.isFailure) {
@@ -439,19 +499,20 @@ class MainViewModel(
         videoUrl: String = "",
         videoDurationMinutes: Int,
         premiumOnly: Boolean,
+        allowDownload: Boolean = true,
         onComplete: () -> Unit
     ) {
         viewModelScope.launch {
             val res = repository.publishStudyMaterial(
                 title, category, subject, classLevel, chapterTitle,
-                description, contentBody, videoUrl, videoDurationMinutes, premiumOnly
+                description, contentBody, videoUrl, videoDurationMinutes, premiumOnly, allowDownload
             )
             if (res.isSuccess) {
                 _statusBanner.value = "$category published to students!"
                 onComplete()
             } else {
                 _statusBanner.value = res.exceptionOrNull()?.localizedMessage
-                    ?: "Requires Admin or Co-Admin permission."
+                    ?: "Admin permission required. Your access may have been blocked."
             }
         }
     }
@@ -538,17 +599,22 @@ class MainViewModel(
     ) {
         viewModelScope.launch {
             val res = repository.verifyAndActivateCoAdmin(name, password)
-            if (res.isSuccess) {
-                _statusBanner.value = "Welcome, Co-Admin ${res.getOrNull().orEmpty()}!"
+            val session = res.getOrNull()
+            if (res.isSuccess && session != null) {
+                _coAdminBlocked.value = false
+                _verifiedCoAdminSession.value = session
+                _statusBanner.value = "Welcome, Admin ${session.coAdminName}!"
                 onSuccess()
             } else {
-                onError(res.exceptionOrNull()?.localizedMessage ?: "Invalid Co-Admin name or password.")
+                onError(res.exceptionOrNull()?.localizedMessage ?: "Invalid admin name or password.")
             }
         }
     }
 
     fun lockCoAdminSession(onComplete: () -> Unit = {}) {
         viewModelScope.launch {
+            _verifiedCoAdminSession.value = null
+            _coAdminBlocked.value = false
             repository.lockCoAdminSession()
             _statusBanner.value = "Admin Panel locked. Switched to User Panel."
             onComplete()
@@ -569,7 +635,7 @@ class MainViewModel(
                 onComplete()
             } else {
                 _statusBanner.value = res.exceptionOrNull()?.localizedMessage
-                    ?: "Requires Admin or Co-Admin permission."
+                    ?: "Admin permission required. Your access may have been blocked."
             }
         }
     }
@@ -596,7 +662,7 @@ class MainViewModel(
                 onComplete()
             } else {
                 _statusBanner.value = res.exceptionOrNull()?.localizedMessage
-                    ?: "Requires Admin or Co-Admin permission."
+                    ?: "Admin permission required. Your access may have been blocked."
             }
         }
     }

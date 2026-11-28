@@ -21,65 +21,65 @@ object CurriculumCatalog {
             tierId = "FREE",
             name = "Free Scholar",
             priceInr = 0,
-            durationLabel = "Forever Free",
+            durationLabel = "Forever Free • Ad-Supported",
             badge = null,
             features = listOf(
                 "Core NCERT & Board digital textbooks",
                 "Basic chapter notes & daily practice quiz",
-                "5 AI Teacher questions per day",
-                "Personal study planner & streak tracker"
+                "10 AI Teacher doubts per day",
+                "Supported by lightweight banner ads"
             )
         ),
         SubscriptionPlan(
             tierId = "MONTHLY",
             name = "Monthly Plus",
             priceInr = 99,
-            durationLabel = "1 Month",
-            badge = "Flexible",
+            durationLabel = "1 Month • 100% Ad-Free",
+            badge = "No Ads",
             features = listOf(
-                "Complete Class 1–12 digital textbook library",
-                "Unlimited AI Teacher & Explain Paragraph",
-                "Premium revision notes, PYQs & formula sheets",
-                "Full mock exams & detailed weak-topic reports"
+                "100% Ad-Free Experience across entire app",
+                "Unlimited AI Teacher in 15+ Indian Languages",
+                "Unlimited Course PDFs, PYQs & Formula Sheets",
+                "Full Group Test Series & Live All-India Rankings"
             )
         ),
         SubscriptionPlan(
             tierId = "QUARTERLY",
             name = "Quarterly Pro",
             priceInr = 249,
-            durationLabel = "3 Months",
+            durationLabel = "3 Months • 100% Ad-Free",
             badge = "Save 16%",
             features = listOf(
-                "All Monthly Plus benefits for 90 days",
-                "Offline textbook chapter caching",
-                "Video lecture library with speed controls",
-                "Priority doubt-solving & practice generators"
+                "100% Ad-Free Experience for 90 days",
+                "All Monthly Plus & Live Zoom Recordings",
+                "HD Video Lecture Library with speed controls",
+                "Priority AI Teacher & Rank Analytics"
             )
         ),
         SubscriptionPlan(
             tierId = "HALF_YEARLY",
             name = "Half-Yearly Ace",
             priceInr = 449,
-            durationLabel = "6 Months",
+            durationLabel = "6 Months • 100% Ad-Free",
             badge = "Exam Ready",
             features = listOf(
-                "Complete term & pre-board exam series",
-                "Unlimited AI Teacher in English & Hindi",
-                "10-Year Previous Year Papers with solutions",
-                "Advanced weekly & monthly performance analytics"
+                "100% Ad-Free + Complete Term & Pre-Board Series",
+                "Unlimited AI Teacher in 15+ Languages",
+                "10-Year Previous Year Papers & Course PDFs",
+                "Detailed Speed, Accuracy & Group Rank Tracking"
             )
         ),
         SubscriptionPlan(
             tierId = "YEARLY",
             name = "Yearly Topper",
             priceInr = 799,
-            durationLabel = "12 Months",
+            durationLabel = "12 Months • 100% Ad-Free",
             badge = "Most Popular",
             features = listOf(
-                "Full academic session access (Save 33%)",
+                "100% Ad-Free Full Academic Session (Save 33%)",
                 "All Boards: CBSE, ICSE & State Boards",
-                "Unlimited AI Teacher, Mock Exams & Video Lessons",
-                "Complete offline library & handwritten revision sheets"
+                "Unlimited AI Teacher, Mock Exams & HD Classes",
+                "All Unlimited Course PDFs & Handwritten Sheets"
             )
         )
     )
@@ -636,6 +636,7 @@ object CurriculumCatalog {
                 Hint: Expand both squares, pair sin²A + cos²A = 1, simplify 2·sin A·cosec A = 2, and apply sec²A = 1 + tan²A, cosec²A = 1 + cot²A.
             """.trimIndent(),
             videoDurationMinutes = 0,
+            allowDownload = false,
             premiumOnly = true,
             published = true
         ),

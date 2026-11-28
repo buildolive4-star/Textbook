@@ -36,7 +36,13 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Shop
 import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -49,12 +55,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,11 +108,18 @@ fun ProfileAndManagementScreen(
     onOpenNotifications: () -> Unit,
     onSelectPlan: (tierId: String) -> Unit,
     onDeleteNote: (noteId: String) -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    openSubscriptionsSignal: Int = 0
 ) {
     val strings = LocalAppStrings.current
     val currentLanguage = LocalAppLanguage.current
     var subPage by remember { mutableStateOf(ProfileSubPage.MAIN) }
+
+    LaunchedEffect(openSubscriptionsSignal) {
+        if (openSubscriptionsSignal > 0) {
+            subPage = ProfileSubPage.SUBSCRIPTIONS
+        }
+    }
 
     BackHandler(enabled = subPage != ProfileSubPage.MAIN) {
         subPage = ProfileSubPage.MAIN
@@ -180,7 +196,7 @@ fun ProfileAndManagementScreen(
                                             color = if (currentTier == "FREE") EmeraldSecondary else AmberAccent
                                         ) {
                                             Text(
-                                                text = currentTier.replace("_", " "),
+                                                text = if (currentTier == "FREE") "FREE (ADS)" else "${currentTier.replace("_", " ")} • AD-FREE",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White,
@@ -261,8 +277,9 @@ fun ProfileAndManagementScreen(
                         ) {
                             ProfileRowItem(
                                 icon = Icons.Filled.AdminPanelSettings,
-                                title = if (isMainAdmin) "Main Admin Panel" else "Co-Admin Panel",
-                                subtitle = "Manage Zoom Live Classes, Cloudinary Lectures, Books & Co-Admins",
+                                title = "Admin Panel",
+                                subtitle = if (isMainAdmin) "Manage Live Classes, Cloudinary Media, Books & Admins"
+                                else "Manage Zoom Live Classes, Cloudinary Lectures, Books & PDFs",
                                 accent = Color(0xFFBE123C),
                                 onClick = onOpenAdminPanel
                             )
@@ -372,6 +389,10 @@ private fun SubscriptionPlansView(
     onBack: () -> Unit,
     onSelectPlan: (String) -> Unit
 ) {
+    val isPaid = currentTier != "FREE"
+    var checkoutPlan by remember { mutableStateOf<com.example.data.model.SubscriptionPlan?>(null) }
+    var selectedGateway by remember { mutableStateOf("UPI (GPay / PhonePe / Paytm)") }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -384,22 +405,43 @@ private fun SubscriptionPlansView(
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
-                Text("Subscription Plans", style = MaterialTheme.typography.headlineSmall)
+                Column {
+                    Text("Go Ad-Free & Pro Plans", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isPaid) "AD-FREE PRO ACTIVE • Zero ads across the app" else "Free Plan (Ad-Supported) • Upgrade to remove all ads",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isPaid) EmeraldSecondary else AmberAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
 
         item {
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = AmberAccent.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(16.dp),
+                color = if (isPaid) EmeraldSecondary.copy(alpha = 0.12f) else NavyPrimary.copy(alpha = 0.08f),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = "Prototype Checkout Mode: You can preview and switch plan tiers immediately. For production billing, connect Razorpay Orders API with server-side webhook verification before activating subscriptions.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(14.dp)
-                )
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isPaid) Icons.Filled.CheckCircle else Icons.Filled.Payments,
+                        contentDescription = null,
+                        tint = if (isPaid) EmeraldSecondary else NavyPrimary
+                    )
+                    Text(
+                        text = if (isPaid)
+                            "You are on an Ad-Free Pro plan! All sponsored banners are hidden automatically."
+                        else
+                            "Paid members get a 100% Ad-Free experience, unlimited AI Tutor, Test Series rankings & Pro courses. Free users see lightweight study ads.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
 
@@ -457,19 +499,107 @@ private fun SubscriptionPlansView(
                     }
 
                     Button(
-                        onClick = { onSelectPlan(plan.tierId) },
+                        onClick = {
+                            if (plan.priceInr == 0) {
+                                onSelectPlan(plan.tierId)
+                            } else {
+                                checkoutPlan = plan
+                            }
+                        },
                         enabled = !isCurrent,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (isCurrent) EmeraldSecondary else NavyPrimary
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("select_plan_${plan.tierId}")
                     ) {
-                        Text(if (isCurrent) "Active Plan" else "Activate ${plan.name} (Prototype)")
+                        Text(
+                            text = when {
+                                isCurrent -> "Active Plan"
+                                plan.priceInr == 0 -> "Switch to Free (Ad-Supported)"
+                                else -> "Pay ₹${plan.priceInr} • Go Ad-Free"
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
         }
+    }
+
+    // Payment Gateway Checkout Dialog (UPI / Cards / NetBanking / Google Play Billing)
+    checkoutPlan?.let { plan ->
+        val gateways = listOf(
+            Triple("UPI (GPay / PhonePe / Paytm)", "Instant UPI Checkout (Razorpay)", Icons.Filled.Payments),
+            Triple("Google Play Billing", "Recommended for Play Store App", Icons.Filled.Shop),
+            Triple("Debit / Credit Card", "Visa, MasterCard, RuPay", Icons.Filled.CreditCard),
+            Triple("NetBanking", "All Major Indian Banks", Icons.Filled.AccountBalance)
+        )
+        AlertDialog(
+            onDismissRequest = { checkoutPlan = null },
+            icon = {
+                Icon(Icons.Filled.Lock, contentDescription = null, tint = EmeraldSecondary)
+            },
+            title = {
+                Text("Payment Gateway • ₹${plan.priceInr}", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${plan.name} (${plan.durationLabel}) — Unlocks 100% Ad-Free app experience immediately.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    gateways.forEach { (label, desc, icon) ->
+                        val isSelected = selectedGateway == label
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) NavyPrimary.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedGateway = label }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                RadioButton(selected = isSelected, onClick = { selectedGateway = label })
+                                Icon(icon, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(20.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                    Text(desc, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = "Test Mode active: Connect live Razorpay / Google Play Billing merchant keys before Play Store launch to collect real payments.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AmberAccent
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSelectPlan(plan.tierId)
+                        checkoutPlan = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
+                    modifier = Modifier.testTag("confirm_payment_button")
+                ) {
+                    Text("Pay ₹${plan.priceInr} & Remove Ads", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { checkoutPlan = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

@@ -15,20 +15,27 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -119,7 +126,8 @@ private object Routes {
 private data class NavDestination(
     val route: String,
     val label: String,
-    val icon: ImageVector,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
     val testTag: String
 )
 
@@ -135,6 +143,8 @@ private val topLevelRoutes = listOf(
 fun TextbookApp(
     isDarkMode: Boolean,
     currentLanguage: AppLanguage,
+    initialDeepLinkUri: String? = null,
+    onDeepLinkConsumed: () -> Unit = {},
     onSelectLanguage: (AppLanguage) -> Unit,
     onToggleDarkMode: () -> Unit
 ) {
@@ -167,6 +177,8 @@ fun TextbookApp(
                 email = user.email,
                 isDarkMode = isDarkMode,
                 currentLanguage = currentLanguage,
+                initialDeepLinkUri = initialDeepLinkUri,
+                onDeepLinkConsumed = onDeepLinkConsumed,
                 onOpenLanguagePicker = { showLanguagePicker = true },
                 onToggleDarkMode = onToggleDarkMode
             )
@@ -192,6 +204,8 @@ private fun AuthenticatedTextbookShell(
     email: String?,
     isDarkMode: Boolean,
     currentLanguage: AppLanguage,
+    initialDeepLinkUri: String?,
+    onDeepLinkConsumed: () -> Unit,
     onOpenLanguagePicker: () -> Unit,
     onToggleDarkMode: () -> Unit
 ) {
@@ -246,14 +260,25 @@ private fun AuthenticatedTextbookShell(
     val savedMaterials by mainViewModel.savedMaterials.collectAsStateWithLifecycle()
     val liveClasses by mainViewModel.liveClasses.collectAsStateWithLifecycle()
     val coAdminSession by mainViewModel.coAdminSession.collectAsStateWithLifecycle()
+    val verifiedCoAdminSession by mainViewModel.verifiedCoAdminSession.collectAsStateWithLifecycle()
+    val isCoAdminAccountActive by mainViewModel.isCoAdminAccountActive.collectAsStateWithLifecycle()
+    val isCoAdminBlocked by mainViewModel.isCoAdminBlocked.collectAsStateWithLifecycle()
     val coAdmins by mainViewModel.coAdmins.collectAsStateWithLifecycle()
+    val activeLeaderboard by mainViewModel.activeLeaderboard.collectAsStateWithLifecycle()
     val statusBanner by mainViewModel.statusBanner.collectAsStateWithLifecycle()
 
-    val hasAdminAccess = mainViewModel.isMainAdmin || coAdminSession != null
+    val effectiveCoAdminSession = if (isCoAdminBlocked || isCoAdminAccountActive == false) {
+        null
+    } else {
+        coAdminSession ?: verifiedCoAdminSession
+    }
+
+    val hasAdminAccess = mainViewModel.isMainAdmin || effectiveCoAdminSession != null
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var showCoAdminLoginDialog by remember { mutableStateOf(false) }
+    var openSubscriptionsSignal by remember { mutableIntStateOf(0) }
 
     // Keep AI Teacher language synced when user changes app language
     LaunchedEffect(currentLanguage.englishName) {
@@ -268,6 +293,7 @@ private fun AuthenticatedTextbookShell(
     }
 
     val profile = (profileState as? UiState.Success)?.data
+    val isPaidUser = (profile?.planTier ?: "FREE") != "FREE"
     val textbooks = (textbooksState as? UiState.Success)?.data ?: CurriculumCatalog.starterTextbooks
 
     // Show onboarding once when profile loads and onboardingDone == false
@@ -295,11 +321,11 @@ private fun AuthenticatedTextbookShell(
 
     val topLevelDestinations = remember(strings) {
         listOf(
-            NavDestination(Routes.HOME, strings.navHome, Icons.Filled.Home, "nav_home"),
-            NavDestination(Routes.LIBRARY, strings.navBooks, Icons.AutoMirrored.Filled.MenuBook, "nav_library"),
-            NavDestination(Routes.AI_TEACHER, strings.navAiTutor, Icons.Filled.AutoAwesome, "nav_ai"),
-            NavDestination(Routes.PRACTICE, strings.navPractice, Icons.Filled.Quiz, "nav_practice"),
-            NavDestination(Routes.PROFILE, strings.navProfile, Icons.Filled.Person, "nav_profile")
+            NavDestination(Routes.HOME, strings.navHome, Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+            NavDestination(Routes.LIBRARY, strings.navBooks, Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook, "nav_library"),
+            NavDestination(Routes.AI_TEACHER, strings.navAiTutor, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_ai"),
+            NavDestination(Routes.PRACTICE, strings.navPractice, Icons.Filled.Quiz, Icons.Outlined.Quiz, "nav_practice"),
+            NavDestination(Routes.PROFILE, strings.navProfile, Icons.Filled.Person, Icons.Outlined.Person, "nav_profile")
         )
     }
 
@@ -318,6 +344,42 @@ private fun AuthenticatedTextbookShell(
         }
     }
 
+    val openSubscriptions: () -> Unit = {
+        openSubscriptionsSignal += 1
+        navigateTopLevel(Routes.PROFILE)
+    }
+
+    // Handle shared app deep links (textbook://open/book/{id}, /pdf/{id}, /video/{id}, /live/{id}, /test/{id})
+    LaunchedEffect(initialDeepLinkUri) {
+        val raw = initialDeepLinkUri ?: return@LaunchedEffect
+        val parsed = android.net.Uri.parse(raw)
+        val segments = parsed.pathSegments.orEmpty().let { segs ->
+            if (segs.firstOrNull() == "open") segs.drop(1) else segs
+        }
+        val kind = segments.getOrNull(0)
+        val targetId = segments.getOrNull(1)
+        when (kind) {
+            "book" -> {
+                if (!targetId.isNullOrBlank()) {
+                    mainViewModel.selectBookForChapters(targetId)
+                    navController.navigate(Routes.bookDetail(targetId))
+                } else {
+                    navigateTopLevel(Routes.LIBRARY)
+                }
+            }
+            "live" -> navController.navigate(Routes.notesVideos(0))
+            "video" -> navController.navigate(Routes.notesVideos(1))
+            "pdf", "note" -> navController.navigate(Routes.notesVideos(2))
+            "test", "quiz" -> {
+                if (!targetId.isNullOrBlank()) {
+                    mainViewModel.selectAssessmentForLeaderboard(targetId)
+                }
+                navigateTopLevel(Routes.PRACTICE)
+            }
+        }
+        onDeepLinkConsumed()
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 680.dp && showChrome
 
@@ -330,8 +392,8 @@ private fun AuthenticatedTextbookShell(
                         NavigationRailItem(
                             selected = selected,
                             onClick = { navigateTopLevel(dest.route) },
-                            icon = { Icon(dest.icon, contentDescription = dest.label) },
-                            label = { Text(dest.label) },
+                            icon = { Icon(if (selected) dest.selectedIcon else dest.unselectedIcon, contentDescription = dest.label) },
+                            label = { Text(dest.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
                             modifier = Modifier.testTag(dest.testTag)
                         )
                     }
@@ -344,16 +406,43 @@ private fun AuthenticatedTextbookShell(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
                     if (showChrome && !useNavRail) {
-                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                            topLevelDestinations.forEach { dest ->
-                                val selected = currentRoute == dest.route
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navigateTopLevel(dest.route) },
-                                    icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                    label = { Text(dest.label) },
-                                    modifier = Modifier.testTag(dest.testTag)
-                                )
+                        Column {
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+                            )
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 4.dp
+                            ) {
+                                topLevelDestinations.forEach { dest ->
+                                    val selected = currentRoute == dest.route
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { navigateTopLevel(dest.route) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                contentDescription = dest.label
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = dest.label,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        modifier = Modifier.testTag(dest.testTag)
+                                    )
+                                }
                             }
                         }
                     }
@@ -399,7 +488,8 @@ private fun AuthenticatedTextbookShell(
                             onOpenAiTeacher = { navigateTopLevel(Routes.AI_TEACHER) },
                             onOpenPractice = { navigateTopLevel(Routes.PRACTICE) },
                             onOpenNotesAndVideos = { tab -> navController.navigate(Routes.notesVideos(tab)) },
-                            onOpenPlannerAndProgress = { navController.navigate(Routes.PLANNER_PROGRESS) }
+                            onOpenPlannerAndProgress = { navController.navigate(Routes.PLANNER_PROGRESS) },
+                            onOpenSubscriptions = openSubscriptions
                         )
                     }
 
@@ -426,6 +516,13 @@ private fun AuthenticatedTextbookShell(
                         QuizAndExamScreen(
                             assessments = assessments,
                             attempts = quizAttempts,
+                            leaderboardEntries = activeLeaderboard,
+                            currentUserId = currentUserId,
+                            isPaidUser = isPaidUser,
+                            onSelectAssessmentForLeaderboard = { assessmentId ->
+                                mainViewModel.selectAssessmentForLeaderboard(assessmentId)
+                            },
+                            onOpenSubscriptions = openSubscriptions,
                             onRecordAttempt = { assessment, correct, incorrect, skipped, obtainedMarks, maxMarks, pct, secs, weak ->
                                 mainViewModel.submitQuizAttempt(
                                     assessment = assessment,
@@ -464,20 +561,27 @@ private fun AuthenticatedTextbookShell(
                             onDeleteNote = { noteId -> mainViewModel.deleteNote(noteId) },
                             onSignOut = {
                                 signOutUser(credentialManager, scope)
-                            }
+                            },
+                            openSubscriptionsSignal = openSubscriptionsSignal
                         )
                     }
 
                     composable(Routes.ADMIN_PANEL) {
+                        val isBlockedNow = !mainViewModel.isMainAdmin &&
+                            (isCoAdminBlocked || isCoAdminAccountActive == false || effectiveCoAdminSession == null)
                         AdminPanelScreen(
                             isMainAdmin = mainViewModel.isMainAdmin,
-                            coAdminSession = coAdminSession,
+                            isAccessBlocked = isBlockedNow,
+                            coAdminSession = effectiveCoAdminSession,
                             coAdmins = coAdmins,
                             liveClasses = liveClasses,
                             videoLectures = studyMaterials.filter { it.category == "Video Lecture" },
                             textbookCount = textbooks.size,
                             assessmentCount = assessments.size,
-                            onBackToUserPanel = { navController.popBackStack() },
+                            onBackToUserPanel = {
+                                mainViewModel.clearBlockedNotice()
+                                navController.popBackStack()
+                            },
                             onLockCoAdminSession = {
                                 mainViewModel.lockCoAdminSession {
                                     navController.popBackStack()
@@ -494,8 +598,8 @@ private fun AuthenticatedTextbookShell(
                                 mainViewModel.toggleLiveClassStatus(id, liveNow)
                             },
                             onDeleteLiveClass = { id -> mainViewModel.deleteLiveClass(id) },
-                            onPublishStudyMaterial = { t, cat, s, cls, ch, d, b, url, mins, prem, done ->
-                                mainViewModel.publishStudyMaterial(t, cat, s, cls, ch, d, b, url, mins, prem, done)
+                            onPublishStudyMaterial = { t, cat, s, cls, ch, d, b, url, mins, prem, allowDl, done ->
+                                mainViewModel.publishStudyMaterial(t, cat, s, cls, ch, d, b, url, mins, prem, allowDl, done)
                             },
                             onDeleteStudyMaterial = { id -> mainViewModel.deleteStudyMaterial(id) },
                             onPublishTextbook = { title, subj, cls, cat, brd, med, desc, prem, chT, chB, done ->
@@ -605,12 +709,14 @@ private fun AuthenticatedTextbookShell(
                             materials = studyMaterials,
                             savedMaterials = savedMaterials,
                             initialTab = tab,
+                            isPaidUser = isPaidUser,
                             onBack = { navController.popBackStack() },
                             onToggleSave = { mat ->
                                 val itemType = if (mat.category == "Video Lecture") "VIDEO" else "NOTE"
                                 mainViewModel.toggleSavedMaterial(mat.id, itemType, mat.title, mat.subject)
                             },
-                            onOpenPractice = { navigateTopLevel(Routes.PRACTICE) }
+                            onOpenPractice = { navigateTopLevel(Routes.PRACTICE) },
+                            onOpenSubscriptions = openSubscriptions
                         )
                     }
 

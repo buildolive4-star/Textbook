@@ -21,6 +21,11 @@ private val Context.themeDataStore by preferencesDataStore(name = "textbook_them
 object ThemePreferences {
     private val DARK_MODE_KEY = booleanPreferencesKey("dark_mode_enabled")
     private val APP_LANGUAGE_KEY = stringPreferencesKey("app_language_code")
+    private val CLOUDINARY_CLOUD_NAME_KEY = stringPreferencesKey("cloudinary_cloud_name")
+    private val CLOUDINARY_UPLOAD_PRESET_KEY = stringPreferencesKey("cloudinary_upload_preset")
+
+    const val DEFAULT_CLOUDINARY_CLOUD_NAME = "lk32chia"
+    const val DEFAULT_CLOUDINARY_UPLOAD_PRESET = "ml_default"
 
     fun observeDarkMode(context: Context): Flow<Boolean?> =
         context.themeDataStore.data.map { prefs -> prefs[DARK_MODE_KEY] }
@@ -37,6 +42,25 @@ object ThemePreferences {
     suspend fun setLanguageCode(context: Context, code: String) {
         context.themeDataStore.edit { prefs ->
             prefs[APP_LANGUAGE_KEY] = code
+        }
+    }
+
+    fun observeCloudinaryCloudName(context: Context): Flow<String> =
+        context.themeDataStore.data.map { prefs ->
+            prefs[CLOUDINARY_CLOUD_NAME_KEY]?.takeIf { it.isNotBlank() } ?: DEFAULT_CLOUDINARY_CLOUD_NAME
+        }
+
+    fun observeCloudinaryUploadPreset(context: Context): Flow<String> =
+        context.themeDataStore.data.map { prefs ->
+            prefs[CLOUDINARY_UPLOAD_PRESET_KEY]?.takeIf { it.isNotBlank() } ?: DEFAULT_CLOUDINARY_UPLOAD_PRESET
+        }
+
+    suspend fun saveCloudinaryConfig(context: Context, cloudName: String, uploadPreset: String) {
+        val cleanCloud = cloudName.trim().lowercase().ifBlank { DEFAULT_CLOUDINARY_CLOUD_NAME }
+        val cleanPreset = uploadPreset.trim().ifBlank { DEFAULT_CLOUDINARY_UPLOAD_PRESET }
+        context.themeDataStore.edit { prefs ->
+            prefs[CLOUDINARY_CLOUD_NAME_KEY] = cleanCloud
+            prefs[CLOUDINARY_UPLOAD_PRESET_KEY] = cleanPreset
         }
     }
 }

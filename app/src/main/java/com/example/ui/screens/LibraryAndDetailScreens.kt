@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +75,7 @@ import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.subjectColor
+import com.example.util.ContentShareHelper
 
 @Composable
 fun LibraryScreen(
@@ -113,10 +116,11 @@ fun LibraryScreen(
         // Editorial Banner
         item {
             Card(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(24.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 5.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(142.dp)
+                    .height(152.dp)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Image(
@@ -131,16 +135,28 @@ fun LibraryScreen(
                             .background(
                                 Brush.horizontalGradient(
                                     colors = listOf(
-                                        Color(0xE6183B56),
-                                        Color(0x88183B56),
-                                        Color.Transparent
+                                        Color(0xEE1A1054),
+                                        Color(0xB83B28CC),
+                                        Color(0x5506B6D4)
                                     )
                                 )
                             )
-                            .padding(18.dp),
+                            .padding(20.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.2f)
+                            ) {
+                                Text(
+                                    text = "${filteredBooks.size} Digital Textbooks",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
                             Text(
                                 text = strings.digitalLibrary,
                                 style = MaterialTheme.typography.headlineSmall,
@@ -150,7 +166,7 @@ fun LibraryScreen(
                             Text(
                                 text = "Class 1–12 • CBSE, ICSE & State Boards",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.88f)
+                                color = Color.White.copy(alpha = 0.90f)
                             )
                         }
                     }
@@ -284,6 +300,7 @@ fun TextbookDetailScreen(
     onOpenChapter: (chapterId: String) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
     val accent = subjectColor(book.subject)
     val completedSet = progress?.completedChapters.orEmpty().toSet()
     val bookmarkedChapters = progress?.bookmarkedPages.orEmpty()
@@ -307,6 +324,24 @@ fun TextbookDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            ContentShareHelper.shareTextbook(
+                                context = context,
+                                bookId = book.id,
+                                title = book.title,
+                                subject = book.subject,
+                                classLevel = book.classLevel
+                            )
+                        },
+                        modifier = Modifier.testTag("share_book_link_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = "Share Book Link",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     IconButton(
                         onClick = onToggleSaveBook,
                         modifier = Modifier.testTag("bookmark_book_button")

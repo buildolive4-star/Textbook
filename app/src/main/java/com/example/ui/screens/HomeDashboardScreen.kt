@@ -2,6 +2,13 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,12 +28,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.LightMode
@@ -35,7 +45,6 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -57,7 +66,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -77,22 +88,27 @@ import com.example.data.model.QuizAttempt
 import com.example.data.model.ReadingProgress
 import com.example.data.model.Textbook
 import com.example.data.model.UserProfile
+import com.example.ui.components.AutoRotatingHeroBannerCarousel
 import com.example.ui.components.MetricPillCard
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.SponsoredAdBannerCard
 import com.example.ui.components.TextbookCoverCard
 import com.example.ui.components.WeeklyActivityChart
 import com.example.ui.i18n.LanguagePillChip
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AmberAccent
+import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.NavyDark
+import com.example.ui.theme.NavyLight
 import com.example.ui.theme.NavyPrimary
+import com.example.ui.theme.RoyalPurple
 import com.example.ui.theme.SubjectEnglishColor
 import com.example.ui.theme.SubjectHindiColor
 import com.example.ui.theme.SubjectScienceColor
-import com.example.ui.theme.SubjectSocialColor
+import com.example.ui.theme.VividCoral
 
 @Composable
 fun HomeDashboardScreen(
@@ -113,11 +129,13 @@ fun HomeDashboardScreen(
     onOpenAiTeacher: () -> Unit,
     onOpenPractice: () -> Unit,
     onOpenNotesAndVideos: (initialTab: Int) -> Unit,
-    onOpenPlannerAndProgress: () -> Unit
+    onOpenPlannerAndProgress: () -> Unit,
+    onOpenSubscriptions: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val currentLanguage = LocalAppLanguage.current
     val context = LocalContext.current
+    val isPaidUser = (profile?.planTier ?: "FREE") != "FREE"
     var adminTapCount by remember { mutableIntStateOf(0) }
     var lastTapTimeMs by remember { mutableLongStateOf(0L) }
 
@@ -132,167 +150,211 @@ fun HomeDashboardScreen(
     val studyHoursLabel = if (studyHours < 1.0) "${profile?.studyMinutesTotal ?: 0}m" else String.format("%.1fh", studyHours)
     val avgQuizScore = if (quizAttempts.isEmpty()) 0 else quizAttempts.map { it.scorePercent }.average().toInt()
 
-    // Personalized recommendation
     val weakTopic = quizAttempts.firstOrNull { it.weakTopics.isNotEmpty() }?.weakTopics?.firstOrNull()
     val recommendedText = if (weakTopic != null) {
         "Revise \"$weakTopic\" with AI Teacher to boost your next exam score."
     } else if (continueProgress != null) {
         "Complete ${continueProgress.lastChapterTitle} in ${continueProgress.bookTitle} to keep your streak alive."
     } else {
-        "Open your first textbook chapter and tap 'Explain This Paragraph' to try your Gemini AI Teacher."
+        "Open your first textbook chapter and tap 'Explain This Paragraph' to try your AI Teacher."
     }
+
+    val pulseTransition = rememberInfiniteTransition(label = "live_pulse")
+    val livePulseAlpha by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+        label = "live_dot_alpha"
+    )
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // 1. Top Textbook Brand Icon (5-Tap Secret Admin Trigger) + Greeting Header
+        // 1. Elevated Editorial Header + 5-Tap Secret Admin Brand Icon
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+                shadowElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    // Top Textbook Icon — 5 taps opens Admin / Co-Admin Panel
-                    Surface(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                val now = System.currentTimeMillis()
-                                adminTapCount = if (now - lastTapTimeMs <= 2500L) adminTapCount + 1 else 1
-                                lastTapTimeMs = now
-                                if (adminTapCount >= 5) {
-                                    adminTapCount = 0
-                                    onSecretAdminTrigger()
-                                }
-                            }
-                            .testTag("home_textbook_icon_secret_trigger"),
-                        shape = RoundedCornerShape(14.dp),
-                        shadowElevation = 3.dp,
-                        color = NavyPrimary
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.app_icon_textbook),
-                            contentDescription = "Textbook Logo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "${strings.hiGreeting}, $studentName",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Text(
-                                    text = "${profile?.classLevel ?: "Class 10"} • ${profile?.board ?: "CBSE"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    NavyPrimary.copy(alpha = 0.06f),
+                                    Color.Transparent,
+                                    ElectricCyan.copy(alpha = 0.05f)
                                 )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = AmberAccent.copy(alpha = 0.16f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.LocalFireDepartment,
-                                        contentDescription = "Streak",
-                                        tint = AmberAccent,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = "${profile?.streakDays ?: 1}d",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = AmberAccent
-                                    )
-                                }
-                            }
+                            )
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Top Textbook Icon & "TEXTBOOK" Brand Wordmark — 5 taps opens Admin Login / Panel
+                    val handleSecretAdminTap = {
+                        val now = System.currentTimeMillis()
+                        adminTapCount = if (now - lastTapTimeMs <= 2500L) adminTapCount + 1 else 1
+                        lastTapTimeMs = now
+                        if (adminTapCount >= 5) {
+                            adminTapCount = 0
+                            onSecretAdminTrigger()
                         }
                     }
-                }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    LanguagePillChip(
-                        currentLanguage = currentLanguage,
-                        onClick = onOpenLanguagePicker
-                    )
-                    IconButton(
-                        onClick = onToggleDarkMode,
-                        modifier = Modifier.testTag("toggle_theme_button")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = handleSecretAdminTap
+                            )
+                            .testTag("home_textbook_icon_secret_trigger")
                     ) {
-                        Icon(
-                            imageVector = if (isDarkMode) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                            contentDescription = "Toggle Light or Dark Mode",
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-                    IconButton(
-                        onClick = onOpenNotifications,
-                        modifier = Modifier.testTag("notifications_button")
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                if (announcements.isNotEmpty()) {
-                                    Badge(containerColor = AmberAccent) {
-                                        Text("${announcements.size}", color = Color.White)
+                        Surface(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(15.dp)),
+                            shape = RoundedCornerShape(15.dp),
+                            border = BorderStroke(1.5.dp, NavyLight.copy(alpha = 0.45f)),
+                            shadowElevation = 4.dp,
+                            color = NavyPrimary
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.app_icon_textbook),
+                                contentDescription = "Textbook Logo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "TEXTBOOK",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = NavyPrimary,
+                                    maxLines = 1
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = AmberAccent.copy(alpha = 0.16f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.LocalFireDepartment,
+                                            contentDescription = "Streak",
+                                            tint = AmberAccent,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Text(
+                                            text = "${profile?.streakDays ?: 1}d",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AmberAccent
+                                        )
                                     }
                                 }
                             }
+                            Text(
+                                text = "${strings.hiGreeting}, $studentName • ${profile?.classLevel ?: "Class 10"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        LanguagePillChip(
+                            currentLanguage = currentLanguage,
+                            onClick = onOpenLanguagePicker
+                        )
+                        IconButton(
+                            onClick = onToggleDarkMode,
+                            modifier = Modifier.size(40.dp).testTag("toggle_theme_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Notifications,
-                                contentDescription = "Announcements & Notifications",
-                                tint = MaterialTheme.colorScheme.onBackground
+                                imageVector = if (isDarkMode) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                contentDescription = "Toggle Light or Dark Mode",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
                             )
+                        }
+                        IconButton(
+                            onClick = onOpenNotifications,
+                            modifier = Modifier.size(40.dp).testTag("notifications_button")
+                        ) {
+                            BadgedBox(
+                                badge = {
+                                    if (announcements.isNotEmpty()) {
+                                        Badge(containerColor = VividCoral) {
+                                            Text("${announcements.size}", color = Color.White)
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Notifications,
+                                    contentDescription = "Announcements & Notifications",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 1.5 Featured Live Zoom Class Banner (when scheduled/live by Admin or Co-Admin)
+        // 1B. Auto-Rotating 3-Second Editorial Hero Banner Carousel
+        item {
+            AutoRotatingHeroBannerCarousel(
+                isPaidUser = isPaidUser,
+                liveClassCount = liveClasses.count { it.isLiveNow },
+                onOpenLiveClasses = { onOpenNotesAndVideos(0) },
+                onOpenTestSeries = onOpenPractice,
+                onOpenAiTeacher = onOpenAiTeacher,
+                onOpenPdfNotes = { onOpenNotesAndVideos(2) },
+                onOpenProPlans = onOpenSubscriptions
+            )
+        }
+
+        // 2. Featured Live Zoom Class Spotlight Banner
         if (featuredLiveClass != null) {
             item {
+                val isLive = featuredLiveClass.isLiveNow
                 Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (featuredLiveClass.isLiveNow) ErrorRed.copy(alpha = 0.10f)
-                        else MaterialTheme.colorScheme.surface
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(
+                        width = if (isLive) 1.5.dp else 1.dp,
+                        color = if (isLive) ErrorRed.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
                     ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("home_live_zoom_banner")
@@ -300,38 +362,64 @@ fun HomeDashboardScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    if (isLive) listOf(ErrorRed.copy(alpha = 0.12f), VividCoral.copy(alpha = 0.04f))
+                                    else listOf(NavyPrimary.copy(alpha = 0.08f), Color.Transparent)
+                                )
+                            )
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (featuredLiveClass.isLiveNow) ErrorRed else NavyPrimary),
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        if (isLive) listOf(ErrorRed, VividCoral)
+                                        else listOf(NavyPrimary, NavyLight)
+                                    )
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Filled.Videocam, contentDescription = "Live Zoom Class", tint = Color.White)
                         }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = if (featuredLiveClass.isLiveNow) ErrorRed else AmberAccent
+                                    shape = CircleShape,
+                                    color = if (isLive) ErrorRed else AmberAccent
                                 ) {
-                                    Text(
-                                        text = if (featuredLiveClass.isLiveNow) strings.liveOnZoom else strings.upcomingZoom,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (isLive) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .alpha(livePulseAlpha)
+                                                    .clip(CircleShape)
+                                                    .background(Color.White)
+                                            )
+                                        }
+                                        Text(
+                                            text = if (isLive) strings.liveOnZoom else strings.upcomingZoom,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                                 Text(
                                     text = featuredLiveClass.scheduleLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Text(
@@ -344,7 +432,9 @@ fun HomeDashboardScreen(
                             Text(
                                 text = "${featuredLiveClass.subject} • ${featuredLiveClass.teacherName}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Button(
@@ -356,92 +446,148 @@ fun HomeDashboardScreen(
                                     onOpenNotesAndVideos(0)
                                 }
                             },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (featuredLiveClass.isLiveNow) ErrorRed else NavyPrimary
+                                containerColor = if (isLive) ErrorRed else NavyPrimary
                             ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                         ) {
-                            Text(strings.join, style = MaterialTheme.typography.labelLarge)
+                            Text(strings.join, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
         }
 
-        // 2. Continue Learning Hero Card
+        // 3. Flagship Cosmic "Continue Learning" Hero Card
         item {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("continue_learning_card"),
-                shape = RoundedCornerShape(22.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                shape = RoundedCornerShape(26.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
                             Brush.linearGradient(
-                                colors = listOf(NavyDark, NavyPrimary, Color(0xFF215278))
+                                colors = listOf(
+                                    NavyDark,
+                                    NavyPrimary,
+                                    Color(0xFF4F46E5),
+                                    Color(0xFF0E7490)
+                                )
                             )
                         )
-                        .padding(20.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Decorative Ambient Glow Orbs & Subtle Grid Accent
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(ElectricCyan.copy(alpha = 0.32f), Color.Transparent),
+                                center = Offset(size.width * 0.92f, size.height * 0.14f),
+                                radius = size.width * 0.45f
+                            ),
+                            radius = size.width * 0.45f,
+                            center = Offset(size.width * 0.92f, size.height * 0.14f)
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(RoyalPurple.copy(alpha = 0.35f), Color.Transparent),
+                                center = Offset(size.width * 0.1f, size.height * 0.95f),
+                                radius = size.width * 0.4f
+                            ),
+                            radius = size.width * 0.4f,
+                            center = Offset(size.width * 0.1f, size.height * 0.95f)
+                        )
+                        // Geometric ring
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.08f),
+                            radius = 58.dp.toPx(),
+                            center = Offset(size.width - 34.dp.toPx(), 34.dp.toPx()),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx())
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = EmeraldSecondary.copy(alpha = 0.22f)
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(EmeraldSecondary)
+                                    )
+                                    Text(
+                                        text = strings.continueLearning,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = AmberAccent.copy(alpha = 0.22f)
                             ) {
                                 Text(
-                                    text = strings.continueLearning,
+                                    text = "${continueProgress?.progressPercent ?: 0}% ${strings.completeSuffix}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = EmeraldSecondary,
+                                    color = Color(0xFFFDE68A),
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "${continueProgress?.progressPercent ?: 0}% ${strings.completeSuffix}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.85f)
+                                text = continueProgress?.bookTitle ?: fallbackBook?.title ?: "Mathematics — Class 10",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (continueProgress != null) {
+                                    "Ch. ${continueProgress.lastChapterNumber}: ${continueProgress.lastChapterTitle}"
+                                } else {
+                                    "Start Chapter 1 • Real Numbers & Prime Proofs"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.84f)
                             )
                         }
 
-                        Text(
-                            text = continueProgress?.bookTitle ?: fallbackBook?.title ?: "Mathematics — Class 10",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        Text(
-                            text = if (continueProgress != null) {
-                                "Ch. ${continueProgress.lastChapterNumber}: ${continueProgress.lastChapterTitle}"
-                            } else {
-                                "Start Chapter 1 • Real Numbers & Prime Proofs"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.82f)
-                        )
-
                         LinearProgressIndicator(
-                            progress = { ((continueProgress?.progressPercent ?: 8L) / 100f).coerceIn(0.05f, 1f) },
+                            progress = { ((continueProgress?.progressPercent ?: 8L) / 100f).coerceIn(0.06f, 1f) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(7.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                            color = AmberAccent,
-                            trackColor = Color.White.copy(alpha = 0.2f),
+                                .height(8.dp)
+                                .clip(CircleShape),
+                            color = EmeraldSecondary,
+                            trackColor = Color.White.copy(alpha = 0.22f),
                             strokeCap = StrokeCap.Round
                         )
-
-                        Spacer(modifier = Modifier.height(2.dp))
 
                         Button(
                             onClick = {
@@ -451,11 +597,12 @@ fun HomeDashboardScreen(
                                     onOpenBook(fallbackBook.id)
                                 }
                             },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = EmeraldSecondary,
-                                contentColor = Color.White
+                                containerColor = Color.White,
+                                contentColor = NavyDark
                             ),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                             modifier = Modifier.testTag("continue_reading_button")
                         ) {
                             Icon(
@@ -466,7 +613,8 @@ fun HomeDashboardScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (continueProgress != null) strings.continueReading else strings.startReading,
-                                style = MaterialTheme.typography.labelLarge
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
@@ -480,16 +628,16 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 3. My Textbooks Shelf
+        // 4. My Textbooks Hardcover Shelf
         item {
             SectionHeader(
                 title = strings.myTextbooks,
                 actionLabel = strings.allBooks,
                 onActionClick = onOpenLibrary
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 items(textbooks.take(6), key = { it.id }) { book ->
                     val pct = (progressByBook[book.id]?.progressPercent ?: 0L).toInt()
@@ -497,36 +645,36 @@ fun HomeDashboardScreen(
                         book = book,
                         progressPercent = pct,
                         onClick = { onOpenBook(book.id) },
-                        modifier = Modifier.width(172.dp)
+                        modifier = Modifier.width(178.dp)
                     )
                 }
             }
         }
 
-        // 4. Learning Tools 2x3 Grid
+        // 5. Vibrant Bento Learning Tools Grid
         item {
             SectionHeader(title = strings.learningTools)
-            Spacer(modifier = Modifier.height(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    LearningToolTile(
+                    BentoLearningTile(
                         icon = Icons.Filled.AutoAwesome,
                         title = strings.aiTeacher,
                         subtitle = strings.aiTeacherSubtitle,
-                        accent = NavyPrimary,
+                        gradient = listOf(NavyPrimary, RoyalPurple),
                         onClick = onOpenAiTeacher,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("tool_ai_teacher")
                     )
-                    LearningToolTile(
+                    BentoLearningTile(
                         icon = Icons.Filled.Quiz,
                         title = strings.dailyQuiz,
                         subtitle = strings.dailyQuizSubtitle,
-                        accent = EmeraldSecondary,
+                        gradient = listOf(EmeraldSecondary, ElectricCyan),
                         onClick = onOpenPractice,
                         modifier = Modifier
                             .weight(1f)
@@ -535,23 +683,23 @@ fun HomeDashboardScreen(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    LearningToolTile(
+                    BentoLearningTile(
                         icon = Icons.Filled.Videocam,
                         title = strings.liveClasses,
                         subtitle = if (liveClasses.isNotEmpty()) "${liveClasses.size} Zoom Live" else "Zoom Sessions",
-                        accent = ErrorRed,
+                        gradient = listOf(ErrorRed, VividCoral),
                         onClick = { onOpenNotesAndVideos(0) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("tool_live_classes")
                     )
-                    LearningToolTile(
+                    BentoLearningTile(
                         icon = Icons.Filled.PlayCircle,
                         title = strings.videoLectures,
-                        subtitle = strings.videoLecturesSubtitle,
-                        accent = SubjectHindiColor,
+                        subtitle = "Cloudinary HD",
+                        gradient = listOf(SubjectHindiColor, AmberAccent),
                         onClick = { onOpenNotesAndVideos(1) },
                         modifier = Modifier
                             .weight(1f)
@@ -560,23 +708,23 @@ fun HomeDashboardScreen(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    LearningToolTile(
+                    BentoLearningTile(
                         icon = Icons.Filled.Description,
                         title = strings.notesAndPyqs,
-                        subtitle = strings.notesAndPyqsSubtitle,
-                        accent = SubjectEnglishColor,
+                        subtitle = "PDFs & PYQs",
+                        gradient = listOf(SubjectEnglishColor, NavyLight),
                         onClick = { onOpenNotesAndVideos(2) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("tool_notes_pyq")
                     )
-                    LearningToolTile(
+                    BentoLearningTile(
                         icon = Icons.Filled.CalendarMonth,
                         title = strings.studyPlanner,
                         subtitle = strings.studyPlannerSubtitle,
-                        accent = SubjectScienceColor,
+                        gradient = listOf(SubjectScienceColor, EmeraldSecondary),
                         onClick = onOpenPlannerAndProgress,
                         modifier = Modifier
                             .weight(1f)
@@ -586,17 +734,17 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 5. Performance Snapshot & Weekly Activity
+        // 6. Performance Snapshot & Gradient Weekly Activity
         item {
             SectionHeader(
                 title = strings.yourPerformance,
                 actionLabel = strings.fullReport,
                 onActionClick = onOpenPlannerAndProgress
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 MetricPillCard(
                     icon = Icons.Filled.Schedule,
@@ -606,24 +754,25 @@ fun HomeDashboardScreen(
                     modifier = Modifier.weight(1f)
                 )
                 MetricPillCard(
-                    icon = Icons.Filled.TrendingUp,
+                    icon = Icons.AutoMirrored.Filled.TrendingUp,
                     label = strings.avgQuiz,
                     value = if (quizAttempts.isEmpty()) "—" else "$avgQuizScore%",
                     accent = EmeraldSecondary,
                     modifier = Modifier.weight(1f)
                 )
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             Card(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -634,6 +783,7 @@ fun HomeDashboardScreen(
                             Text(
                                 text = strings.weeklyActivity,
                                 style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
@@ -650,27 +800,44 @@ fun HomeDashboardScreen(
                     )
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(16.dp),
+                        color = EmeraldSecondary.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, EmeraldSecondary.copy(alpha = 0.28f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(onClick = onOpenAiTeacher)
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.AutoAwesome,
-                                contentDescription = "Recommendation",
-                                tint = EmeraldSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(EmeraldSecondary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AutoAwesome,
+                                    contentDescription = "Recommendation",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             Text(
                                 text = recommendedText,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.ChevronRight,
+                                contentDescription = null,
+                                tint = EmeraldSecondary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -678,61 +845,83 @@ fun HomeDashboardScreen(
             }
         }
 
-        item { Spacer(modifier = Modifier.height(12.dp)) }
+        // Sponsored Ad Slot (shown ONLY to Free users; completely hidden for Paid users)
+        if (!isPaidUser) {
+            item {
+                SponsoredAdBannerCard(
+                    isPaidUser = false,
+                    onUpgradeClick = onOpenSubscriptions
+                )
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(14.dp)) }
     }
 }
 
 @Composable
-private fun LearningToolTile(
+private fun BentoLearningTile(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    accent: Color,
+    gradient: List<Color>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val leadColor = gradient.first()
     Card(
         modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(1.dp, leadColor.copy(alpha = 0.22f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .background(
+                    Brush.linearGradient(
+                        listOf(leadColor.copy(alpha = 0.08f), Color.Transparent)
+                    )
+                )
+                .padding(14.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accent.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(11.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = accent,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Brush.linearGradient(gradient)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
