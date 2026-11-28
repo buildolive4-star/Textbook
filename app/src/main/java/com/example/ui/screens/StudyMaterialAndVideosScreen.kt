@@ -94,6 +94,7 @@ import com.example.data.model.LiveClass
 import com.example.data.model.SavedMaterial
 import com.example.data.model.StudyMaterial
 import com.example.ui.components.InAppPdfViewerDialog
+import com.example.ui.components.InAppZoomMeetingDialog
 import com.example.ui.components.SponsoredAdBannerCard
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AmberAccent
@@ -116,6 +117,7 @@ fun StudyMaterialAndVideosScreen(
     materials: List<StudyMaterial>,
     savedMaterials: List<SavedMaterial>,
     isPaidUser: Boolean = false,
+    studentName: String = "Student",
     initialTab: Int = 0, // 0 = Live (Zoom), 1 = Video Lectures (Cloudinary), 2 = Notes & PDFs
     onBack: () -> Unit,
     onToggleSave: (material: StudyMaterial) -> Unit,
@@ -130,6 +132,7 @@ fun StudyMaterialAndVideosScreen(
     var selectedCategory by remember { mutableStateOf("All") }
     var openedMaterial by remember { mutableStateOf<StudyMaterial?>(null) }
     var activePdfViewerMaterial by remember { mutableStateOf<StudyMaterial?>(null) }
+    var activeZoomLiveClass by remember { mutableStateOf<LiveClass?>(null) }
 
     val savedIds = remember(savedMaterials) { savedMaterials.map { it.materialId }.toSet() }
     val noteCategories = listOf(
@@ -257,6 +260,7 @@ fun StudyMaterialAndVideosScreen(
                     } else {
                         items(liveClasses, key = { it.id }) { live ->
                             val accent = subjectColor(live.subject)
+                            val hasLiveThumb = CoAdminSecurity.isValidHttpsUrl(live.thumbnailUrl)
                             Card(
                                 shape = RoundedCornerShape(22.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -267,116 +271,189 @@ fun StudyMaterialAndVideosScreen(
                                 elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    if (hasLiveThumb) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(164.dp)
+                                        ) {
+                                            AsyncImage(
+                                                model = live.thumbnailUrl,
+                                                contentDescription = live.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.verticalGradient(
+                                                            listOf(
+                                                                Color.Black.copy(alpha = 0.30f),
+                                                                Color.Transparent,
+                                                                Color.Black.copy(alpha = 0.60f)
+                                                            )
+                                                        )
+                                                    )
+                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .padding(12.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (live.isLiveNow) ErrorRed else AmberAccent
+                                                ) {
+                                                    Text(
+                                                        text = if (live.isLiveNow) "● LIVE NOW" else "UPCOMING",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White,
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                                Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.55f)) {
+                                                    Text(
+                                                        text = live.subject,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = Color.White,
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
                                             Surface(
                                                 shape = CircleShape,
-                                                color = if (live.isLiveNow) ErrorRed else AmberAccent.copy(alpha = 0.2f)
+                                                color = Color.Black.copy(alpha = 0.65f),
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(12.dp)
                                             ) {
                                                 Text(
-                                                    text = if (live.isLiveNow) "● LIVE NOW" else "UPCOMING",
+                                                    text = live.scheduleLabel,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (live.isLiveNow) Color.White else AmberAccent,
-                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                                                )
-                                            }
-                                            Surface(shape = CircleShape, color = accent.copy(alpha = 0.14f)) {
-                                                Text(
-                                                    text = live.subject,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = accent,
+                                                    color = Color.White,
                                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                                 )
                                             }
                                         }
-                                        Text(
-                                            text = live.scheduleLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
                                     }
 
-                                    Text(live.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text(
-                                        text = "${live.classLevel} • Teacher: ${live.teacherName}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-
-                                    if (live.meetingId.isNotBlank() || live.passcode.isNotBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        if (!hasLiveThumb) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Column {
-                                                    if (live.meetingId.isNotBlank()) {
-                                                        Text("Meeting ID: ${live.meetingId}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = if (live.isLiveNow) ErrorRed else AmberAccent.copy(alpha = 0.2f)
+                                                    ) {
+                                                        Text(
+                                                            text = if (live.isLiveNow) "● LIVE NOW" else "UPCOMING",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = if (live.isLiveNow) Color.White else AmberAccent,
+                                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                                        )
                                                     }
-                                                    if (live.passcode.isNotBlank()) {
-                                                        Text("Passcode: ${live.passcode}", style = MaterialTheme.typography.labelSmall)
+                                                    Surface(shape = CircleShape, color = accent.copy(alpha = 0.14f)) {
+                                                        Text(
+                                                            text = live.subject,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = accent,
+                                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                                        )
                                                     }
                                                 }
-                                                IconButton(onClick = {
-                                                    clipboard.setText(AnnotatedString("ID: ${live.meetingId} Passcode: ${live.passcode}"))
-                                                }) {
-                                                    Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Zoom credentials", modifier = Modifier.size(18.dp))
+                                                Text(
+                                                    text = live.scheduleLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        Text(live.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = "${live.classLevel} • Teacher: ${live.teacherName} • Runs In-App",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+
+                                        if (live.meetingId.isNotBlank() || live.passcode.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column {
+                                                        if (live.meetingId.isNotBlank()) {
+                                                            Text("Meeting ID: ${live.meetingId}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                                        }
+                                                        if (live.passcode.isNotBlank()) {
+                                                            Text("Passcode: ${live.passcode}", style = MaterialTheme.typography.labelSmall)
+                                                        }
+                                                    }
+                                                    IconButton(onClick = {
+                                                        clipboard.setText(AnnotatedString("ID: ${live.meetingId} Passcode: ${live.passcode}"))
+                                                    }) {
+                                                        Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Zoom credentials", modifier = Modifier.size(18.dp))
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
 
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Button(
-                                            onClick = {
-                                                if (CoAdminSecurity.isValidHttpsUrl(live.zoomLink)) {
-                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(live.zoomLink))
-                                                    context.startActivity(intent)
-                                                }
-                                            },
-                                            shape = RoundedCornerShape(14.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = if (live.isLiveNow) ErrorRed else NavyPrimary
-                                            ),
-                                            modifier = Modifier.weight(1f).height(48.dp)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(Icons.Filled.Videocam, contentDescription = null)
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(if (live.isLiveNow) "Join Live on Zoom" else "Open Zoom Link", fontWeight = FontWeight.Bold)
-                                        }
-                                        OutlinedButton(
-                                            onClick = {
-                                                ContentShareHelper.shareLiveClass(
-                                                    context = context,
-                                                    liveId = live.id,
-                                                    title = live.title,
-                                                    subject = live.subject,
-                                                    scheduleLabel = live.scheduleLabel
-                                                )
-                                            },
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier.height(48.dp)
-                                        ) {
-                                            Icon(Icons.Filled.Share, contentDescription = "Share Live Class Link", modifier = Modifier.size(18.dp))
+                                            Button(
+                                                onClick = {
+                                                    if (CoAdminSecurity.isValidHttpsUrl(live.zoomLink)) {
+                                                        activeZoomLiveClass = live
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(14.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (live.isLiveNow) ErrorRed else NavyPrimary
+                                                ),
+                                                modifier = Modifier.weight(1f).height(48.dp).testTag("join_in_app_zoom_${live.id}")
+                                            ) {
+                                                Icon(Icons.Filled.Videocam, contentDescription = null)
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(if (live.isLiveNow) "Join Live In-App" else "Open Classroom In-App", fontWeight = FontWeight.Bold)
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    ContentShareHelper.shareLiveClass(
+                                                        context = context,
+                                                        liveId = live.id,
+                                                        title = live.title,
+                                                        subject = live.subject,
+                                                        scheduleLabel = live.scheduleLabel
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier.height(48.dp)
+                                            ) {
+                                                Icon(Icons.Filled.Share, contentDescription = "Share Live Class Link", modifier = Modifier.size(18.dp))
+                                            }
                                         }
                                     }
                                 }
@@ -395,8 +472,9 @@ fun StudyMaterialAndVideosScreen(
                         val accent = subjectColor(item.subject)
                         val gradient = subjectGradient(item.subject)
                         val hasCloudVideo = CoAdminSecurity.isValidHttpsUrl(item.videoUrl)
-                        val thumbUrl = remember(item.videoUrl) {
-                            CloudinaryService.deriveVideoThumbnailUrl(item.videoUrl)
+                        val thumbUrl = remember(item.thumbnailUrl, item.videoUrl) {
+                            item.thumbnailUrl.takeIf { CoAdminSecurity.isValidHttpsUrl(it) }
+                                ?: CloudinaryService.deriveVideoThumbnailUrl(item.videoUrl)
                         }
 
                         Card(
@@ -559,6 +637,10 @@ fun StudyMaterialAndVideosScreen(
                         val isSaved = item.id in savedIds
                         val accent = subjectColor(item.subject)
                         val isPdf = CloudinaryService.isPdfUrl(item.videoUrl)
+                        val noteThumb = remember(item.thumbnailUrl, item.videoUrl) {
+                            item.thumbnailUrl.takeIf { CoAdminSecurity.isValidHttpsUrl(it) }
+                                ?: CloudinaryService.derivePdfPreviewThumbnail(item.videoUrl)
+                        }
 
                         Card(
                             modifier = Modifier
@@ -572,110 +654,173 @@ fun StudyMaterialAndVideosScreen(
                             ),
                             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(
-                                            Brush.linearGradient(
-                                                if (isPdf) listOf(VividCoral, ErrorRed)
-                                                else listOf(accent, accent.copy(alpha = 0.72f))
-                                            )
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (isPdf) Icons.Filled.PictureAsPdf else Icons.Filled.Description,
-                                        contentDescription = item.category,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                }
-
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                if (noteThumb != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(142.dp)
                                     ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = if (isPdf) VividCoral.copy(alpha = 0.14f) else accent.copy(alpha = 0.14f)
+                                        AsyncImage(
+                                            model = noteThumb,
+                                            contentDescription = item.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(Color.Black.copy(alpha = 0.18f), Color.Black.copy(alpha = 0.55f))
+                                                    )
+                                                )
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .padding(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            Text(
-                                                text = if (isPdf) "PDF • Cloudinary" else item.category,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (isPdf) VividCoral else accent,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                            )
-                                        }
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = if (isPdf) VividCoral else accent
+                                            ) {
+                                                Text(
+                                                    text = if (isPdf) "PDF • Cloudinary" else item.category,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
                                             if (isPdf) {
                                                 Surface(
                                                     shape = CircleShape,
-                                                    color = if (item.allowDownload) EmeraldSecondary.copy(alpha = 0.14f) else AmberAccent.copy(alpha = 0.16f)
+                                                    color = if (item.allowDownload) EmeraldSecondary else AmberAccent
                                                 ) {
                                                     Text(
                                                         text = if (item.allowDownload) "Download ON" else "View Only",
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = if (item.allowDownload) EmeraldSecondary else AmberAccent,
+                                                        color = Color.White,
                                                         fontWeight = FontWeight.Bold,
-                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                                     )
                                                 }
                                             }
+                                        }
                                     }
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${item.subject} • ${item.classLevel} • ${item.chapterTitle}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
                                 }
 
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    IconButton(onClick = { onToggleSave(item) }) {
-                                        Icon(
-                                            imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                                            contentDescription = "Bookmark",
-                                            tint = if (isSaved) AmberAccent else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            ContentShareHelper.shareMaterialOrPdf(
-                                                context = context,
-                                                materialId = item.id,
-                                                title = item.title,
-                                                category = item.category,
-                                                subject = item.subject,
-                                                isVideo = false
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    if (noteThumb == null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(54.dp)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        if (isPdf) listOf(VividCoral, ErrorRed)
+                                                        else listOf(accent, accent.copy(alpha = 0.72f))
+                                                    )
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isPdf) Icons.Filled.PictureAsPdf else Icons.Filled.Description,
+                                                contentDescription = item.category,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(26.dp)
                                             )
                                         }
+                                    }
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Share,
-                                            contentDescription = "Share App Link",
-                                            tint = NavyPrimary,
-                                            modifier = Modifier.size(18.dp)
+                                        if (noteThumb == null) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (isPdf) VividCoral.copy(alpha = 0.14f) else accent.copy(alpha = 0.14f)
+                                                ) {
+                                                    Text(
+                                                        text = if (isPdf) "PDF • Cloudinary" else item.category,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (isPdf) VividCoral else accent,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                                if (isPdf) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = if (item.allowDownload) EmeraldSecondary.copy(alpha = 0.14f) else AmberAccent.copy(alpha = 0.16f)
+                                                    ) {
+                                                        Text(
+                                                            text = if (item.allowDownload) "Download ON" else "View Only",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = if (item.allowDownload) EmeraldSecondary else AmberAccent,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = item.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
+                                        Text(
+                                            text = "${item.subject} • ${item.classLevel} • ${item.chapterTitle}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        IconButton(onClick = { onToggleSave(item) }) {
+                                            Icon(
+                                                imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                                                contentDescription = "Bookmark",
+                                                tint = if (isSaved) AmberAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                ContentShareHelper.shareMaterialOrPdf(
+                                                    context = context,
+                                                    materialId = item.id,
+                                                    title = item.title,
+                                                    category = item.category,
+                                                    subject = item.subject,
+                                                    isVideo = false
+                                                )
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Share,
+                                                contentDescription = "Share App Link",
+                                                tint = NavyPrimary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -703,8 +848,9 @@ fun StudyMaterialAndVideosScreen(
             val streamUrl = remember(item.videoUrl) {
                 CloudinaryService.deriveOptimizedVideoUrl(item.videoUrl)
             }
-            val pdfPreviewThumb = remember(item.videoUrl) {
-                CloudinaryService.derivePdfPreviewThumbnail(item.videoUrl)
+            val pdfPreviewThumb = remember(item.thumbnailUrl, item.videoUrl) {
+                item.thumbnailUrl.takeIf { CoAdminSecurity.isValidHttpsUrl(it) }
+                    ?: CloudinaryService.derivePdfPreviewThumbnail(item.videoUrl)
             }
 
             var isPlaying by remember(item.id) { mutableStateOf(false) }
@@ -1066,6 +1212,15 @@ fun StudyMaterialAndVideosScreen(
                 )
             },
             onDismiss = { activePdfViewerMaterial = null }
+        )
+    }
+
+    // Full-Screen In-App Zoom Live Classroom Dialog (runs right inside the app)
+    activeZoomLiveClass?.let { liveClass ->
+        InAppZoomMeetingDialog(
+            liveClass = liveClass,
+            studentName = studentName,
+            onDismiss = { activeZoomLiveClass = null }
         )
     }
 }

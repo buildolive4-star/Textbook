@@ -591,19 +591,19 @@ private fun AuthenticatedTextbookShell(
                                 mainViewModel.createCoAdmin(name, pass, done)
                             },
                             onDeleteCoAdmin = { id -> mainViewModel.deleteCoAdmin(id) },
-                            onPublishLiveClass = { t, s, cls, tch, sch, zoom, mid, pc, liveNow, done ->
-                                mainViewModel.publishLiveClass(t, s, cls, tch, sch, zoom, mid, pc, liveNow, done)
+                            onPublishLiveClass = { t, s, cls, tch, sch, zoom, mid, pc, liveNow, thumbUrl, done ->
+                                mainViewModel.publishLiveClass(t, s, cls, tch, sch, zoom, mid, pc, liveNow, thumbUrl, done)
                             },
                             onToggleLiveClassStatus = { id, liveNow ->
                                 mainViewModel.toggleLiveClassStatus(id, liveNow)
                             },
                             onDeleteLiveClass = { id -> mainViewModel.deleteLiveClass(id) },
-                            onPublishStudyMaterial = { t, cat, s, cls, ch, d, b, url, mins, prem, allowDl, done ->
-                                mainViewModel.publishStudyMaterial(t, cat, s, cls, ch, d, b, url, mins, prem, allowDl, done)
+                            onPublishStudyMaterial = { t, cat, s, cls, ch, d, b, url, mins, prem, allowDl, thumbUrl, done ->
+                                mainViewModel.publishStudyMaterial(t, cat, s, cls, ch, d, b, url, mins, prem, allowDl, thumbUrl, done)
                             },
                             onDeleteStudyMaterial = { id -> mainViewModel.deleteStudyMaterial(id) },
-                            onPublishTextbook = { title, subj, cls, cat, brd, med, desc, prem, chT, chB, done ->
-                                mainViewModel.publishTextbook(title, subj, cls, cat, brd, med, desc, prem, chT, chB, done)
+                            onPublishTextbook = { title, subj, cls, cat, brd, med, desc, prem, chT, chB, coverUrl, done ->
+                                mainViewModel.publishTextbook(title, subj, cls, cat, brd, med, desc, prem, chT, chB, coverUrl, done)
                             },
                             onPublishAssessment = { t, s, cls, m, dur, p, opts, ci, exp, done ->
                                 mainViewModel.publishQuickAssessment(t, s, cls, m, dur, p, opts, ci, exp, done)
@@ -710,6 +710,7 @@ private fun AuthenticatedTextbookShell(
                             savedMaterials = savedMaterials,
                             initialTab = tab,
                             isPaidUser = isPaidUser,
+                            studentName = profile?.displayName ?: displayName,
                             onBack = { navController.popBackStack() },
                             onToggleSave = { mat ->
                                 val itemType = if (mat.category == "Video Lecture") "VIDEO" else "NOTE"

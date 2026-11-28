@@ -26,9 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
@@ -132,7 +134,7 @@ fun AdminPanelScreen(
     onPublishLiveClass: (
         title: String, subject: String, classLevel: String, teacherName: String,
         scheduleLabel: String, zoomLink: String, meetingId: String, passcode: String,
-        isLiveNow: Boolean, onDone: () -> Unit
+        isLiveNow: Boolean, thumbnailUrl: String, onDone: () -> Unit
     ) -> Unit,
     onToggleLiveClassStatus: (liveId: String, isLiveNow: Boolean) -> Unit,
     onDeleteLiveClass: (liveId: String) -> Unit,
@@ -140,13 +142,13 @@ fun AdminPanelScreen(
         title: String, category: String, subject: String, classLevel: String,
         chapterTitle: String, description: String, contentBody: String,
         videoUrl: String, videoDurationMinutes: Int, premiumOnly: Boolean,
-        allowDownload: Boolean, onDone: () -> Unit
+        allowDownload: Boolean, thumbnailUrl: String, onDone: () -> Unit
     ) -> Unit,
     onDeleteStudyMaterial: (materialId: String) -> Unit,
     onPublishTextbook: (
         title: String, subject: String, classLevel: String, category: String,
         board: String, medium: String, description: String, premiumOnly: Boolean,
-        chapterTitle: String, chapterBody: String, onDone: () -> Unit
+        chapterTitle: String, chapterBody: String, coverImageUrl: String, onDone: () -> Unit
     ) -> Unit,
     onPublishAssessment: (
         title: String, subject: String, classLevel: String, mode: String,
@@ -426,6 +428,8 @@ fun AdminPanelScreen(
                     1 -> {
                         item {
                             ZoomLiveClassForm(
+                                cloudName = savedCloudName,
+                                uploadPreset = savedUploadPreset,
                                 defaultTeacher = if (isMainAdmin) "Main Admin" else coAdminSession?.coAdminName ?: "Faculty",
                                 onPublish = onPublishLiveClass
                             )
@@ -479,7 +483,11 @@ fun AdminPanelScreen(
                             }
                         }
                         item {
-                            AdminPublishBookForm(onPublish = onPublishTextbook)
+                            AdminPublishBookForm(
+                                cloudName = savedCloudName,
+                                uploadPreset = savedUploadPreset,
+                                onPublish = onPublishTextbook
+                            )
                         }
                     }
 
@@ -713,9 +721,168 @@ private fun AdminStatChip(label: String, value: String, accent: Color, modifier:
 }
 
 @Composable
+private fun CloudinaryThumbnailPickerCard(
+    label: String,
+    thumbnailUrl: String,
+    onThumbnailUrlChange: (String) -> Unit,
+    cloudName: String,
+    uploadPreset: String,
+    testTagPrefix: String
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isUploading by remember { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isUploading = true
+                progress = 0.08f
+                errorText = null
+                statusText = "Uploading HD thumbnail to Cloudinary..."
+                val result = CloudinaryService.uploadFromUri(
+                    context = context,
+                    uri = uri,
+                    cloudName = cloudName,
+                    uploadPreset = uploadPreset,
+                    mediaType = CloudinaryMediaType.IMAGE,
+                    onProgress = { p -> progress = p }
+                )
+                isUploading = false
+                result.onSuccess { uploaded ->
+                    onThumbnailUrlChange(uploaded.secureUrl)
+                    val kb = (uploaded.bytes / 1024L).coerceAtLeast(1L)
+                    statusText = "Thumbnail uploaded (${kb} KB)!"
+                }.onFailure { err ->
+                    statusText = null
+                    errorText = err.localizedMessage ?: "Thumbnail upload failed."
+                }
+            }
+        }
+    }
+
+    val hasValidPreview = CoAdminSecurity.isValidHttpsUrl(thumbnailUrl)
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = RoyalPurple.copy(alpha = 0.06f),
+        border = BorderStroke(1.dp, RoyalPurple.copy(alpha = 0.30f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, tint = RoyalPurple, modifier = Modifier.size(18.dp))
+                    Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                }
+                if (thumbnailUrl.isNotBlank()) {
+                    IconButton(
+                        onClick = { onThumbnailUrlChange(""); statusText = null; errorText = null },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "Remove thumbnail", tint = ErrorRed, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+
+            if (hasValidPreview) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(132.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                ) {
+                    AsyncImage(
+                        model = thumbnailUrl,
+                        contentDescription = label,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = EmeraldSecondary,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+                    ) {
+                        Text(
+                            text = "HD Cover Ready",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    imagePickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                enabled = !isUploading,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().testTag("${testTagPrefix}_pick_thumb_button")
+            ) {
+                if (isUploading) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Uploading Thumbnail ${(progress * 100).toInt()}%...")
+                } else {
+                    Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (hasValidPreview) "Change Thumbnail Image" else "Upload Thumbnail from Gallery", fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            if (isUploading) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                    color = RoyalPurple,
+                    strokeCap = StrokeCap.Round
+                )
+            }
+            if (statusText != null) {
+                Text(statusText!!, style = MaterialTheme.typography.labelSmall, color = EmeraldSecondary, fontWeight = FontWeight.SemiBold)
+            }
+            if (errorText != null) {
+                Text(errorText!!, style = MaterialTheme.typography.labelSmall, color = ErrorRed)
+            }
+
+            OutlinedTextField(
+                value = thumbnailUrl,
+                onValueChange = { onThumbnailUrlChange(it); errorText = null },
+                label = { Text("Thumbnail Image URL (Optional / Auto-filled)") },
+                placeholder = { Text("https://res.cloudinary.com/$cloudName/image/upload/...") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
 private fun ZoomLiveClassForm(
+    cloudName: String,
+    uploadPreset: String,
     defaultTeacher: String,
-    onPublish: (String, String, String, String, String, String, String, String, Boolean, () -> Unit) -> Unit
+    onPublish: (String, String, String, String, String, String, String, String, Boolean, String, () -> Unit) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var subject by remember { mutableStateOf("Mathematics") }
@@ -725,6 +892,7 @@ private fun ZoomLiveClassForm(
     var zoomLink by remember { mutableStateOf("") }
     var meetingId by remember { mutableStateOf("") }
     var passcode by remember { mutableStateOf("") }
+    var thumbnailUrl by remember { mutableStateOf("") }
     var isLiveNow by remember { mutableStateOf(true) }
 
     val linkValid = CoAdminSecurity.isValidHttpsUrl(zoomLink)
@@ -804,6 +972,14 @@ private fun ZoomLiveClassForm(
                     modifier = Modifier.weight(1f)
                 )
             }
+            CloudinaryThumbnailPickerCard(
+                label = "Live Class Cover Thumbnail",
+                thumbnailUrl = thumbnailUrl,
+                onThumbnailUrlChange = { thumbnailUrl = it },
+                cloudName = cloudName,
+                uploadPreset = uploadPreset,
+                testTagPrefix = "live"
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -811,7 +987,7 @@ private fun ZoomLiveClassForm(
             ) {
                 Column {
                     Text("Mark as LIVE NOW", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text("Shows a red LIVE banner on students' Home screen", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Shows a red LIVE banner & joins inside the app", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = isLiveNow, onCheckedChange = { isLiveNow = it })
             }
@@ -819,9 +995,9 @@ private fun ZoomLiveClassForm(
                 onClick = {
                     onPublish(
                         title, subject, classLevel, teacherName, scheduleLabel,
-                        zoomLink, meetingId, passcode, isLiveNow
+                        zoomLink, meetingId, passcode, isLiveNow, thumbnailUrl.trim()
                     ) {
-                        title = ""; zoomLink = ""; meetingId = ""; passcode = ""
+                        title = ""; zoomLink = ""; meetingId = ""; passcode = ""; thumbnailUrl = ""
                     }
                 },
                 enabled = title.trim().length >= 2 && linkValid,
@@ -831,7 +1007,7 @@ private fun ZoomLiveClassForm(
             ) {
                 Icon(Icons.Filled.Videocam, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(if (isLiveNow) "Publish & Go LIVE on Zoom" else "Schedule Zoom Live Class", fontWeight = FontWeight.Bold)
+                Text(if (isLiveNow) "Publish & Go LIVE In-App" else "Schedule Zoom Live Class", fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -890,7 +1066,7 @@ private fun AdminLiveClassRow(
 private fun CloudinaryLectureForm(
     cloudName: String,
     uploadPreset: String,
-    onPublish: (String, String, String, String, String, String, String, String, Int, Boolean, Boolean, () -> Unit) -> Unit
+    onPublish: (String, String, String, String, String, String, String, String, Int, Boolean, Boolean, String, () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -901,6 +1077,7 @@ private fun CloudinaryLectureForm(
     var chapterTitle by remember { mutableStateOf("Chapter 1") }
     var durationStr by remember { mutableStateOf("20") }
     var cloudinaryUrl by remember { mutableStateOf("") }
+    var customThumbnailUrl by remember { mutableStateOf("") }
     var notesBody by remember { mutableStateOf("") }
 
     var isUploading by remember { mutableStateOf(false) }
@@ -1098,6 +1275,14 @@ private fun CloudinaryLectureForm(
                 },
                 modifier = Modifier.fillMaxWidth().testTag("cloudinary_url_input")
             )
+            CloudinaryThumbnailPickerCard(
+                label = "Custom Video Thumbnail (Optional)",
+                thumbnailUrl = customThumbnailUrl,
+                onThumbnailUrlChange = { customThumbnailUrl = it },
+                cloudName = cloudName,
+                uploadPreset = uploadPreset,
+                testTagPrefix = "video"
+            )
             OutlinedTextField(
                 value = notesBody,
                 onValueChange = { notesBody = it },
@@ -1119,9 +1304,10 @@ private fun CloudinaryLectureForm(
                         cloudinaryUrl.trim(),
                         mins,
                         false,
-                        true
+                        true,
+                        customThumbnailUrl.trim()
                     ) {
-                        title = ""; cloudinaryUrl = ""; notesBody = ""; uploadStatusText = null
+                        title = ""; cloudinaryUrl = ""; customThumbnailUrl = ""; notesBody = ""; uploadStatusText = null
                     }
                 },
                 enabled = !isUploading && title.trim().length >= 2 && urlValid,
@@ -1209,7 +1395,9 @@ private fun CreateCoAdminCard(
 
 @Composable
 private fun AdminPublishBookForm(
-    onPublish: (String, String, String, String, String, String, String, Boolean, String, String, () -> Unit) -> Unit
+    cloudName: String,
+    uploadPreset: String,
+    onPublish: (String, String, String, String, String, String, String, Boolean, String, String, String, () -> Unit) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var subject by remember { mutableStateOf("Mathematics") }
@@ -1218,6 +1406,7 @@ private fun AdminPublishBookForm(
     var desc by remember { mutableStateOf("") }
     var chTitle by remember { mutableStateOf("") }
     var chBody by remember { mutableStateOf("") }
+    var coverImageUrl by remember { mutableStateOf("") }
 
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -1226,6 +1415,14 @@ private fun AdminPublishBookForm(
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Publish New Digital Textbook", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            CloudinaryThumbnailPickerCard(
+                label = "Textbook Cover Thumbnail",
+                thumbnailUrl = coverImageUrl,
+                onThumbnailUrlChange = { coverImageUrl = it },
+                cloudName = cloudName,
+                uploadPreset = uploadPreset,
+                testTagPrefix = "book"
+            )
             OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Textbook Title") }, modifier = Modifier.fillMaxWidth())
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(CurriculumCatalog.allSubjects) { s ->
@@ -1249,8 +1446,8 @@ private fun AdminPublishBookForm(
                         classLevel.contains("6") || classLevel.contains("7") || classLevel.contains("8") -> "Class 6-8"
                         else -> "Class 1-5"
                     }
-                    onPublish(title, subject, classLevel, cat, board, "English", desc, false, chTitle, chBody) {
-                        title = ""; desc = ""; chTitle = ""; chBody = ""
+                    onPublish(title, subject, classLevel, cat, board, "English", desc, false, chTitle, chBody, coverImageUrl.trim()) {
+                        title = ""; desc = ""; chTitle = ""; chBody = ""; coverImageUrl = ""
                     }
                 },
                 enabled = title.length >= 2 && chTitle.length >= 2 && chBody.isNotBlank(),
@@ -1265,7 +1462,7 @@ private fun AdminPublishBookForm(
 private fun AdminNotesQuizAlertSection(
     cloudName: String,
     uploadPreset: String,
-    onPublishMaterial: (String, String, String, String, String, String, String, String, Int, Boolean, Boolean, () -> Unit) -> Unit,
+    onPublishMaterial: (String, String, String, String, String, String, String, String, Int, Boolean, Boolean, String, () -> Unit) -> Unit,
     onPublishAssessment: (String, String, String, String, Int, String, List<String>, Int, String, () -> Unit) -> Unit,
     onPublishAnnouncement: (String, String, String, String, () -> Unit) -> Unit
 ) {
@@ -1287,6 +1484,7 @@ private fun AdminNotesQuizAlertSection(
                 var subject by remember { mutableStateOf("Science") }
                 var classLevel by remember { mutableStateOf("Class 10") }
                 var pdfUrl by remember { mutableStateOf("") }
+                var thumbnailUrl by remember { mutableStateOf("") }
                 var body by remember { mutableStateOf("") }
                 var allowDownload by remember { mutableStateOf(true) }
 
@@ -1441,6 +1639,16 @@ private fun AdminNotesQuizAlertSection(
                             leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null) },
                             modifier = Modifier.fillMaxWidth()
                         )
+
+                        CloudinaryThumbnailPickerCard(
+                            label = "PDF / Notes Cover Thumbnail",
+                            thumbnailUrl = thumbnailUrl,
+                            onThumbnailUrlChange = { thumbnailUrl = it },
+                            cloudName = cloudName,
+                            uploadPreset = uploadPreset,
+                            testTagPrefix = "pdf"
+                        )
+
                         OutlinedTextField(value = body, onValueChange = { body = it }, label = { Text("Notes Summary / Content") }, minLines = 3, modifier = Modifier.fillMaxWidth())
 
                         // Admin PDF Download ON / OFF Security Toggle
@@ -1486,7 +1694,7 @@ private fun AdminNotesQuizAlertSection(
                         }
 
                         // Live Student Preview Card showing how this PDF looks in the Student App
-                        if (title.isNotBlank() || pdfUrl.isNotBlank()) {
+                        if (title.isNotBlank() || pdfUrl.isNotBlank() || thumbnailUrl.isNotBlank()) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -1520,6 +1728,17 @@ private fun AdminNotesQuizAlertSection(
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                             )
                                         }
+                                    }
+                                    if (CoAdminSecurity.isValidHttpsUrl(thumbnailUrl)) {
+                                        AsyncImage(
+                                            model = thumbnailUrl,
+                                            contentDescription = "PDF Cover Preview",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(110.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                        )
                                     }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1588,9 +1807,9 @@ private fun AdminNotesQuizAlertSection(
                             onClick = {
                                 onPublishMaterial(
                                     title, category, subject, classLevel, "Chapter 1",
-                                    title, body.ifBlank { "PDF Document: $title" }, pdfUrl.trim(), 0, false, allowDownload
+                                    title, body.ifBlank { "PDF Document: $title" }, pdfUrl.trim(), 0, false, allowDownload, thumbnailUrl.trim()
                                 ) {
-                                    title = ""; body = ""; pdfUrl = ""; pdfStatus = null; allowDownload = true
+                                    title = ""; body = ""; pdfUrl = ""; thumbnailUrl = ""; pdfStatus = null; allowDownload = true
                                 }
                             },
                             enabled = !isUploadingPdf && title.length >= 2 && (body.isNotBlank() || CoAdminSecurity.isValidHttpsUrl(pdfUrl)),

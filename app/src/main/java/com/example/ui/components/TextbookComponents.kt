@@ -46,10 +46,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.data.firebase.CoAdminSecurity
 import com.example.data.model.Textbook
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.ElectricCyan
@@ -152,13 +155,38 @@ fun TextbookCoverCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Premium Tactile 3D Hardcover Header
+            val hasCustomCover = CoAdminSecurity.isValidHttpsUrl(book.coverImageUrl)
+
+            // Premium Tactile 3D Hardcover Header (Custom Thumbnail Image or Subject Gradient)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(136.dp)
+                    .height(148.dp)
                     .background(Brush.linearGradient(colors = gradientColors))
             ) {
+                if (hasCustomCover) {
+                    AsyncImage(
+                        model = book.coverImageUrl,
+                        contentDescription = book.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    // Elegant legibility gradient scrim so badges & subject stay sharp over any photo
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Black.copy(alpha = 0.28f),
+                                        Color.Black.copy(alpha = 0.14f),
+                                        Color.Black.copy(alpha = 0.72f)
+                                    )
+                                )
+                            )
+                    )
+                }
+
                 // Realistic Book Spine & Highlight Crease
                 Box(
                     modifier = Modifier

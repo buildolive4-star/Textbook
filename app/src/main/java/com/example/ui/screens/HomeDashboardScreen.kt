@@ -62,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,6 +81,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.firebase.CoAdminSecurity
 import com.example.data.model.Announcement
@@ -89,6 +91,7 @@ import com.example.data.model.ReadingProgress
 import com.example.data.model.Textbook
 import com.example.data.model.UserProfile
 import com.example.ui.components.AutoRotatingHeroBannerCarousel
+import com.example.ui.components.InAppZoomMeetingDialog
 import com.example.ui.components.MetricPillCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SponsoredAdBannerCard
@@ -138,6 +141,7 @@ fun HomeDashboardScreen(
     val isPaidUser = (profile?.planTier ?: "FREE") != "FREE"
     var adminTapCount by remember { mutableIntStateOf(0) }
     var lastTapTimeMs by remember { mutableLongStateOf(0L) }
+    var activeZoomLiveClass by remember { mutableStateOf<LiveClass?>(null) }
 
     val progressByBook = readingProgressList.associateBy { it.bookId }
     val continueProgress = readingProgressList.firstOrNull()
@@ -239,49 +243,41 @@ fun HomeDashboardScreen(
                             )
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "TEXTBOOK",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = NavyPrimary,
-                                    maxLines = 1
-                                )
-                                Surface(
-                                    shape = CircleShape,
-                                    color = AmberAccent.copy(alpha = 0.16f)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.LocalFireDepartment,
-                                            contentDescription = "Streak",
-                                            tint = AmberAccent,
-                                            modifier = Modifier.size(11.dp)
-                                        )
-                                        Text(
-                                            text = "${profile?.streakDays ?: 1}d",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = AmberAccent
-                                        )
-                                    }
-                                }
-                            }
                             Text(
-                                text = "${strings.hiGreeting}, $studentName • ${profile?.classLevel ?: "Class 10"}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = "TEXTBOOK",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = NavyPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "${strings.hiGreeting}, $studentName • ${profile?.classLevel ?: "Class 10"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.LocalFireDepartment,
+                                    contentDescription = "Streak",
+                                    tint = AmberAccent,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "${profile?.streakDays ?: 1}d",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AmberAccent,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
 
@@ -372,9 +368,10 @@ fun HomeDashboardScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        val hasLiveThumb = CoAdminSecurity.isValidHttpsUrl(featuredLiveClass.thumbnailUrl)
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(if (hasLiveThumb) 56.dp else 48.dp)
                                 .clip(RoundedCornerShape(15.dp))
                                 .background(
                                     Brush.linearGradient(
@@ -384,7 +381,16 @@ fun HomeDashboardScreen(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Filled.Videocam, contentDescription = "Live Zoom Class", tint = Color.White)
+                            if (hasLiveThumb) {
+                                AsyncImage(
+                                    model = featuredLiveClass.thumbnailUrl,
+                                    contentDescription = featuredLiveClass.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(Icons.Filled.Videocam, contentDescription = "Live Zoom Class", tint = Color.White)
+                            }
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -440,8 +446,7 @@ fun HomeDashboardScreen(
                         Button(
                             onClick = {
                                 if (CoAdminSecurity.isValidHttpsUrl(featuredLiveClass.zoomLink)) {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(featuredLiveClass.zoomLink))
-                                    context.startActivity(intent)
+                                    activeZoomLiveClass = featuredLiveClass
                                 } else {
                                     onOpenNotesAndVideos(0)
                                 }
@@ -856,6 +861,15 @@ fun HomeDashboardScreen(
         }
 
         item { Spacer(modifier = Modifier.height(14.dp)) }
+    }
+
+    // In-App Zoom Live Classroom triggered directly from Home Live Spotlight
+    activeZoomLiveClass?.let { liveClass ->
+        InAppZoomMeetingDialog(
+            liveClass = liveClass,
+            studentName = profile?.displayName ?: "Student",
+            onDismiss = { activeZoomLiveClass = null }
+        )
     }
 }
 

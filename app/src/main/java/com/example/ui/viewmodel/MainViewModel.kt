@@ -471,12 +471,13 @@ class MainViewModel(
         premiumOnly: Boolean,
         firstChapterTitle: String,
         firstChapterBody: String,
+        coverImageUrl: String = "",
         onComplete: () -> Unit
     ) {
         viewModelScope.launch {
             val res = repository.publishTextbookWithChapter(
                 title, subject, classLevel, category, board, medium,
-                description, premiumOnly, firstChapterTitle, firstChapterBody
+                description, premiumOnly, firstChapterTitle, firstChapterBody, coverImageUrl
             )
             if (res.isSuccess) {
                 _statusBanner.value = "Textbook published live to Firestore!"
@@ -500,12 +501,13 @@ class MainViewModel(
         videoDurationMinutes: Int,
         premiumOnly: Boolean,
         allowDownload: Boolean = true,
+        thumbnailUrl: String = "",
         onComplete: () -> Unit
     ) {
         viewModelScope.launch {
             val res = repository.publishStudyMaterial(
                 title, category, subject, classLevel, chapterTitle,
-                description, contentBody, videoUrl, videoDurationMinutes, premiumOnly, allowDownload
+                description, contentBody, videoUrl, videoDurationMinutes, premiumOnly, allowDownload, thumbnailUrl
             )
             if (res.isSuccess) {
                 _statusBanner.value = "$category published to students!"
@@ -534,12 +536,13 @@ class MainViewModel(
         meetingId: String,
         passcode: String,
         isLiveNow: Boolean,
+        thumbnailUrl: String = "",
         onComplete: () -> Unit
     ) {
         viewModelScope.launch {
             val res = repository.publishLiveClass(
                 title, subject, classLevel, teacherName, scheduleLabel,
-                zoomLink, meetingId, passcode, isLiveNow
+                zoomLink, meetingId, passcode, isLiveNow, thumbnailUrl
             )
             if (res.isSuccess) {
                 _statusBanner.value = if (isLiveNow) "Zoom Live Class is LIVE now!" else "Zoom Live Class scheduled!"

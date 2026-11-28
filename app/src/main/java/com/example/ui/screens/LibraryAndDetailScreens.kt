@@ -65,7 +65,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.firebase.CoAdminSecurity
 import com.example.data.model.Chapter
 import com.example.data.model.CurriculumCatalog
 import com.example.data.model.ReadingProgress
@@ -366,6 +368,7 @@ fun TextbookDetailScreen(
         ) {
             // Book Cover Hero Card
             item {
+                val hasCustomCover = CoAdminSecurity.isValidHttpsUrl(book.coverImageUrl)
                 Card(
                     shape = RoundedCornerShape(22.dp),
                     elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
@@ -378,9 +381,31 @@ fun TextbookDetailScreen(
                                     colors = listOf(accent, accent.copy(alpha = 0.78f))
                                 )
                             )
-                            .padding(20.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (hasCustomCover) {
+                            AsyncImage(
+                                model = book.coverImageUrl,
+                                contentDescription = book.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.matchParentSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color.Black.copy(alpha = 0.45f),
+                                                Color.Black.copy(alpha = 0.78f)
+                                            )
+                                        )
+                                    )
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically

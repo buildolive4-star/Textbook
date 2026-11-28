@@ -843,16 +843,21 @@ class TextbookRepository(
         description: String,
         premiumOnly: Boolean,
         firstChapterTitle: String,
-        firstChapterBody: String
+        firstChapterBody: String,
+        coverImageUrl: String = ""
     ): Result<Unit> {
         var path = "textbooks"
         return try {
             val uid = requireUserId()
+            val cleanCover = coverImageUrl.trim()
+            if (cleanCover.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanCover)) {
+                return Result.failure(IllegalArgumentException("Please enter a valid https:// thumbnail image URL."))
+            }
             val bookId = "book_${UUID.randomUUID().toString().replace("-", "").take(10)}"
             val chapterId = "ch_1_${UUID.randomUUID().toString().replace("-", "").take(6)}"
             path = "textbooks/$bookId"
 
-            val bookPayload = mapOf(
+            val bookPayload = mutableMapOf<String, Any>(
                 "title" to title.trim().take(140),
                 "subject" to subject.trim().take(60),
                 "classLevel" to classLevel.trim().take(30),
@@ -869,6 +874,9 @@ class TextbookRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            if (cleanCover.isNotEmpty()) {
+                bookPayload["coverImageUrl"] = cleanCover
+            }
             db.collection("textbooks").document(bookId).set(bookPayload).await()
 
             val paragraphs = firstChapterBody
@@ -915,14 +923,19 @@ class TextbookRepository(
         videoUrl: String = "",
         videoDurationMinutes: Int,
         premiumOnly: Boolean,
-        allowDownload: Boolean = true
+        allowDownload: Boolean = true,
+        thumbnailUrl: String = ""
     ): Result<Unit> {
         var path = "studyMaterials"
         return try {
             val uid = requireUserId()
             val cleanVideoUrl = videoUrl.trim()
+            val cleanThumbUrl = thumbnailUrl.trim()
             if (cleanVideoUrl.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanVideoUrl)) {
                 return Result.failure(IllegalArgumentException("Please enter a valid https:// Cloudinary media link."))
+            }
+            if (cleanThumbUrl.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanThumbUrl)) {
+                return Result.failure(IllegalArgumentException("Please enter a valid https:// thumbnail image URL."))
             }
             val docId = "mat_${UUID.randomUUID().toString().replace("-", "").take(10)}"
             path = "studyMaterials/$docId"
@@ -944,6 +957,9 @@ class TextbookRepository(
             )
             if (cleanVideoUrl.isNotEmpty()) {
                 payload["videoUrl"] = cleanVideoUrl
+            }
+            if (cleanThumbUrl.isNotEmpty()) {
+                payload["thumbnailUrl"] = cleanThumbUrl
             }
             db.collection("studyMaterials").document(docId).set(payload).await()
             Result.success(Unit)
@@ -978,14 +994,19 @@ class TextbookRepository(
         zoomLink: String,
         meetingId: String = "",
         passcode: String = "",
-        isLiveNow: Boolean = true
+        isLiveNow: Boolean = true,
+        thumbnailUrl: String = ""
     ): Result<Unit> {
         var path = "liveClasses"
         return try {
             val uid = requireUserId()
             val cleanZoom = zoomLink.trim()
+            val cleanThumb = thumbnailUrl.trim()
             if (!CoAdminSecurity.isValidHttpsUrl(cleanZoom)) {
                 return Result.failure(IllegalArgumentException("Please enter a valid https:// Zoom meeting link."))
+            }
+            if (cleanThumb.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanThumb)) {
+                return Result.failure(IllegalArgumentException("Please enter a valid https:// thumbnail image URL."))
             }
             val docId = "live_${UUID.randomUUID().toString().replace("-", "").take(10)}"
             path = "liveClasses/$docId"
@@ -1004,6 +1025,9 @@ class TextbookRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            if (cleanThumb.isNotEmpty()) {
+                payload["thumbnailUrl"] = cleanThumb
+            }
             db.collection("liveClasses").document(docId).set(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {

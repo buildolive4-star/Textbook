@@ -144,6 +144,7 @@ data class Textbook(
     val premiumOnly: Boolean = false,
     val published: Boolean = true,
     val accentHex: String = "#183B56",
+    val coverImageUrl: String = "",
     val createdBy: String = "system",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -178,6 +179,7 @@ data class StudyMaterial(
     val description: String = "",
     val contentBody: String = "",
     val videoUrl: String = "",
+    val thumbnailUrl: String = "",
     val videoDurationMinutes: Long = 0L,
     val allowDownload: Boolean = true,
     val premiumOnly: Boolean = false,
@@ -197,6 +199,7 @@ data class LiveClass(
     val teacherName: String = "",
     val scheduleLabel: String = "",
     val zoomLink: String = "",
+    val thumbnailUrl: String = "",
     val meetingId: String = "",
     val passcode: String = "",
     val isLiveNow: Boolean = false,

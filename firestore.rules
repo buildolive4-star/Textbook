@@ -186,6 +186,7 @@ service cloud.firestore {
         data.premiumOnly is bool &&
         data.published is bool &&
         data.accentHex is string && data.accentHex.size() >= 7 && data.accentHex.size() <= 9 &&
+        (!('coverImageUrl' in data) || data.coverImageUrl == '' || isHttpsUrl(data.coverImageUrl, 1000)) &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         data.createdAt is timestamp && data.createdAt <= request.time &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -214,6 +215,7 @@ service cloud.firestore {
         data.description is string && data.description.size() >= 1 && data.description.size() <= 600 &&
         data.contentBody is string && data.contentBody.size() >= 1 && data.contentBody.size() <= 6000 &&
         (!('videoUrl' in data) || data.videoUrl == '' || isHttpsUrl(data.videoUrl, 1000)) &&
+        (!('thumbnailUrl' in data) || data.thumbnailUrl == '' || isHttpsUrl(data.thumbnailUrl, 1000)) &&
         (!('allowDownload' in data) || data.allowDownload is bool) &&
         data.videoDurationMinutes is int && data.videoDurationMinutes >= 0 && data.videoDurationMinutes <= 240 &&
         data.premiumOnly is bool &&
@@ -230,6 +232,7 @@ service cloud.firestore {
         data.teacherName is string && data.teacherName.size() >= 2 && data.teacherName.size() <= 80 &&
         data.scheduleLabel is string && data.scheduleLabel.size() >= 2 && data.scheduleLabel.size() <= 80 &&
         isHttpsUrl(data.zoomLink, 1000) &&
+        (!('thumbnailUrl' in data) || data.thumbnailUrl == '' || isHttpsUrl(data.thumbnailUrl, 1000)) &&
         (!('meetingId' in data) || (data.meetingId is string && data.meetingId.size() <= 40)) &&
         (!('passcode' in data) || (data.passcode is string && data.passcode.size() <= 40)) &&
         data.isLiveNow is bool &&
@@ -513,7 +516,7 @@ service cloud.firestore {
         incoming().keys().hasOnly([
           'title', 'subject', 'classLevel', 'category', 'board', 'medium',
           'academicYear', 'description', 'chapterCount', 'premiumOnly',
-          'published', 'accentHex', 'createdBy', 'createdAt', 'updatedAt'
+          'published', 'accentHex', 'coverImageUrl', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidTextbook(incoming());
 
@@ -523,10 +526,10 @@ service cloud.firestore {
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt && (
           isAdmin() ||
-          (isTeacher() && incoming().diff(existing()).affectedKeys().hasOnly([
+          ((isTeacher() || isActiveCoAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'subject', 'classLevel', 'category', 'board', 'medium',
             'academicYear', 'description', 'chapterCount', 'premiumOnly',
-            'published', 'accentHex', 'updatedAt'
+            'published', 'accentHex', 'coverImageUrl', 'updatedAt'
           ]))
         );
 
@@ -585,7 +588,7 @@ service cloud.firestore {
         ]) &&
         incoming().keys().hasOnly([
           'title', 'category', 'subject', 'classLevel', 'chapterTitle',
-          'description', 'contentBody', 'videoUrl', 'videoDurationMinutes', 'allowDownload',
+          'description', 'contentBody', 'videoUrl', 'thumbnailUrl', 'videoDurationMinutes', 'allowDownload',
           'premiumOnly', 'published', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidStudyMaterial(incoming());
@@ -598,7 +601,7 @@ service cloud.firestore {
           isAdmin() ||
           ((isTeacher() || isActiveCoAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'category', 'subject', 'classLevel', 'chapterTitle',
-            'description', 'contentBody', 'videoUrl', 'videoDurationMinutes', 'allowDownload',
+            'description', 'contentBody', 'videoUrl', 'thumbnailUrl', 'videoDurationMinutes', 'allowDownload',
             'premiumOnly', 'published', 'updatedAt'
           ]))
         );
@@ -619,7 +622,7 @@ service cloud.firestore {
         ]) &&
         incoming().keys().hasOnly([
           'title', 'subject', 'classLevel', 'teacherName', 'scheduleLabel',
-          'zoomLink', 'meetingId', 'passcode', 'isLiveNow', 'published',
+          'zoomLink', 'thumbnailUrl', 'meetingId', 'passcode', 'isLiveNow', 'published',
           'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidLiveClass(incoming());
@@ -632,7 +635,7 @@ service cloud.firestore {
         isEducator() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'subject', 'classLevel', 'teacherName', 'scheduleLabel',
-          'zoomLink', 'meetingId', 'passcode', 'isLiveNow', 'published', 'updatedAt'
+          'zoomLink', 'thumbnailUrl', 'meetingId', 'passcode', 'isLiveNow', 'published', 'updatedAt'
         ]);
 
       allow delete: if isValidId(liveId) && isEducator();
