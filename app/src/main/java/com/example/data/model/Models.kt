@@ -145,6 +145,8 @@ data class Textbook(
     val published: Boolean = true,
     val accentHex: String = "#183B56",
     val coverImageUrl: String = "",
+    val bookPdfUrl: String = "",
+    val allowDownload: Boolean = true,
     val createdBy: String = "system",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null

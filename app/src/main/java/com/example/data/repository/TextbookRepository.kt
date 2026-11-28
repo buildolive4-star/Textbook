@@ -934,7 +934,9 @@ class TextbookRepository(
         premiumOnly: Boolean,
         firstChapterTitle: String,
         firstChapterBody: String,
-        coverImageUrl: String = ""
+        coverImageUrl: String = "",
+        bookPdfUrl: String = "",
+        allowDownload: Boolean = true
     ): Result<Unit> {
         var path = "textbooks"
         return try {
@@ -943,6 +945,10 @@ class TextbookRepository(
             if (cleanCover.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanCover)) {
                 return Result.failure(IllegalArgumentException("Please enter a valid https:// thumbnail image URL."))
             }
+            val cleanBookUrl = bookPdfUrl.trim()
+            if (cleanBookUrl.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanBookUrl)) {
+                return Result.failure(IllegalArgumentException("Please enter a valid https:// book PDF or web link."))
+            }
             val bookId = "book_${UUID.randomUUID().toString().replace("-", "").take(10)}"
             val chapterId = "ch_1_${UUID.randomUUID().toString().replace("-", "").take(6)}"
             path = "textbooks/$bookId"
@@ -950,16 +956,19 @@ class TextbookRepository(
             val bookPayload = mutableMapOf<String, Any>(
                 "title" to title.trim().take(140),
                 "subject" to subject.trim().take(60),
-                "classLevel" to classLevel.trim().take(30),
-                "category" to category,
-                "board" to board,
+                "classLevel" to classLevel.trim().take(40),
+                "category" to category.trim().take(50),
+                "board" to board.trim().take(50),
                 "medium" to medium,
                 "academicYear" to "2026-27",
-                "description" to description.trim().ifBlank { "Published digital textbook." }.take(800),
+                "description" to description.trim().ifBlank {
+                    if (cleanBookUrl.isNotEmpty()) "Complete Digital Book (PDF / Online Link)." else "Published digital textbook."
+                }.take(800),
                 "chapterCount" to 1L,
                 "premiumOnly" to premiumOnly,
                 "published" to true,
                 "accentHex" to "#183B56",
+                "allowDownload" to allowDownload,
                 "createdBy" to uid,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -967,22 +976,31 @@ class TextbookRepository(
             if (cleanCover.isNotEmpty()) {
                 bookPayload["coverImageUrl"] = cleanCover
             }
+            if (cleanBookUrl.isNotEmpty()) {
+                bookPayload["bookPdfUrl"] = cleanBookUrl
+            }
             db.collection("textbooks").document(bookId).set(bookPayload).await()
 
-            val paragraphs = firstChapterBody
+            val effectiveChapterBody = firstChapterBody.trim().ifBlank {
+                if (cleanBookUrl.isNotEmpty()) "Full book is attached via PDF / Link. Tap 'Read Full Book (PDF / Link)' on the book screen to open all pages inside the app."
+                else description.trim().ifBlank { "Chapter introduction." }
+            }
+            val paragraphs = effectiveChapterBody
                 .split("\n\n", "\n")
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
-                .ifEmpty { listOf(description.trim().ifBlank { "Chapter introduction." }) }
+                .ifEmpty { listOf("Book overview.") }
                 .take(30)
 
             val chapterPayload = mapOf(
                 "bookId" to bookId,
                 "chapterNumber" to 1L,
-                "title" to firstChapterTitle.trim().ifBlank { "Chapter 1: Introduction" }.take(140),
+                "title" to firstChapterTitle.trim().ifBlank {
+                    if (cleanBookUrl.isNotEmpty()) "Full Book Overview" else "Chapter 1: Introduction"
+                }.take(140),
                 "summary" to paragraphs.first().take(300),
                 "paragraphs" to paragraphs,
-                "keyPoints" to listOf("Core chapter concepts published by educator."),
+                "keyPoints" to listOf("Published by educator."),
                 "estimatedMinutes" to 15L,
                 "published" to true,
                 "createdBy" to uid,
@@ -1012,7 +1030,9 @@ class TextbookRepository(
         medium: String,
         description: String,
         premiumOnly: Boolean,
-        coverImageUrl: String
+        coverImageUrl: String,
+        bookPdfUrl: String = existing.bookPdfUrl,
+        allowDownload: Boolean = existing.allowDownload
     ): Result<Unit> {
         val bookId = existing.id.ifBlank { "book_${UUID.randomUUID().toString().replace("-", "").take(10)}" }
         val path = "textbooks/$bookId"
@@ -1021,6 +1041,10 @@ class TextbookRepository(
             val cleanCover = coverImageUrl.trim()
             if (cleanCover.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanCover)) {
                 return Result.failure(IllegalArgumentException("Please enter a valid https:// thumbnail image URL."))
+            }
+            val cleanBookUrl = bookPdfUrl.trim()
+            if (cleanBookUrl.isNotEmpty() && !CoAdminSecurity.isValidHttpsUrl(cleanBookUrl)) {
+                return Result.failure(IllegalArgumentException("Please enter a valid https:// book PDF or web link."))
             }
             val docRef = db.collection("textbooks").document(bookId)
             val snap = docRef.get().await()
@@ -1036,6 +1060,8 @@ class TextbookRepository(
                         "description" to description.trim().ifBlank { existing.description.ifBlank { "Digital textbook." } }.take(800),
                         "premiumOnly" to premiumOnly,
                         "coverImageUrl" to cleanCover,
+                        "bookPdfUrl" to cleanBookUrl,
+                        "allowDownload" to allowDownload,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -1055,6 +1081,8 @@ class TextbookRepository(
                         "published" to true,
                         "accentHex" to existing.accentHex.ifBlank { "#183B56" }.take(9),
                         "coverImageUrl" to cleanCover,
+                        "bookPdfUrl" to cleanBookUrl,
+                        "allowDownload" to allowDownload,
                         "createdBy" to uid,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -1800,34 +1828,41 @@ class TextbookRepository(
         var path = "textbooks"
         return try {
             val uid = requireUserId()
-            var count = 0
+            var syncedCount = 0
             for (book in CurriculumCatalog.starterTextbooks) {
                 path = "textbooks/${book.id}"
-                db.collection("textbooks").document(book.id).set(
-                    mapOf(
-                        "title" to book.title,
-                        "subject" to book.subject,
-                        "classLevel" to book.classLevel,
-                        "category" to book.category,
-                        "board" to book.board,
-                        "medium" to book.medium,
-                        "academicYear" to book.academicYear,
-                        "description" to book.description,
-                        "chapterCount" to book.chapterCount,
-                        "premiumOnly" to book.premiumOnly,
-                        "published" to true,
-                        "accentHex" to book.accentHex,
-                        "createdBy" to uid,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-                count++
+                val bookRef = db.collection("textbooks").document(book.id)
+                val bookSnap = bookRef.get().await()
+                if (!bookSnap.exists()) {
+                    bookRef.set(
+                        mapOf(
+                            "title" to book.title,
+                            "subject" to book.subject,
+                            "classLevel" to book.classLevel,
+                            "category" to book.category,
+                            "board" to book.board,
+                            "medium" to book.medium,
+                            "academicYear" to book.academicYear,
+                            "description" to book.description,
+                            "chapterCount" to book.chapterCount,
+                            "premiumOnly" to book.premiumOnly,
+                            "published" to true,
+                            "accentHex" to book.accentHex,
+                            "allowDownload" to book.allowDownload,
+                            "createdBy" to uid,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    syncedCount++
+                }
                 val chapters = CurriculumCatalog.starterChaptersByBook[book.id].orEmpty()
                 for (ch in chapters) {
                     path = "textbooks/${book.id}/chapters/${ch.id}"
-                    db.collection("textbooks").document(book.id)
-                        .collection("chapters").document(ch.id).set(
+                    val chRef = bookRef.collection("chapters").document(ch.id)
+                    val chSnap = chRef.get().await()
+                    if (!chSnap.exists()) {
+                        chRef.set(
                             mapOf(
                                 "bookId" to book.id,
                                 "chapterNumber" to ch.chapterNumber,
@@ -1842,9 +1877,10 @@ class TextbookRepository(
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
                         ).await()
+                    }
                 }
             }
-            Result.success(count)
+            Result.success(syncedCount)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

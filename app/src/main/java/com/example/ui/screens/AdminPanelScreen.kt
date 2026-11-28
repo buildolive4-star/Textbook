@@ -168,11 +168,13 @@ fun AdminPanelScreen(
     onPublishTextbook: (
         title: String, subject: String, classLevel: String, category: String,
         board: String, medium: String, description: String, premiumOnly: Boolean,
-        chapterTitle: String, chapterBody: String, coverImageUrl: String, onDone: () -> Unit
+        chapterTitle: String, chapterBody: String, coverImageUrl: String,
+        bookPdfUrl: String, allowDownload: Boolean, onDone: () -> Unit
     ) -> Unit,
     onUpdateTextbook: (
         existing: Textbook, title: String, subject: String, classLevel: String, category: String,
-        board: String, medium: String, description: String, premiumOnly: Boolean, coverImageUrl: String, onDone: () -> Unit
+        board: String, medium: String, description: String, premiumOnly: Boolean,
+        coverImageUrl: String, bookPdfUrl: String, allowDownload: Boolean, onDone: () -> Unit
     ) -> Unit,
     onDeleteTextbook: (bookId: String) -> Unit,
     onPublishAssessment: (
@@ -579,6 +581,8 @@ fun AdminPanelScreen(
                         }
                         item {
                             AdminPublishBookForm(
+                                cloudName = savedCloudName,
+                                uploadPreset = savedUploadPreset,
                                 subjects = activeSubjects,
                                 categories = activeCategories,
                                 onPublish = onPublishTextbook
@@ -722,11 +726,13 @@ fun AdminPanelScreen(
     editingBook?.let { book ->
         EditTextbookDialog(
             book = book,
+            cloudName = savedCloudName,
+            uploadPreset = savedUploadPreset,
             subjects = activeSubjects,
             categories = activeCategories,
             onDismiss = { editingBook = null },
-            onSave = { title, subj, cls, cat, brd, med, desc, prem, cover ->
-                onUpdateTextbook(book, title, subj, cls, cat, brd, med, desc, prem, cover) {
+            onSave = { title, subj, cls, cat, brd, med, desc, prem, cover, pdfUrl, allowDl ->
+                onUpdateTextbook(book, title, subj, cls, cat, brd, med, desc, prem, cover, pdfUrl, allowDl) {
                     editingBook = null
                 }
             }
@@ -1507,10 +1513,15 @@ private fun CreateCoAdminCard(
 
 @Composable
 private fun AdminPublishBookForm(
+    cloudName: String,
+    uploadPreset: String,
     subjects: List<String>,
     categories: List<String>,
-    onPublish: (String, String, String, String, String, String, String, Boolean, String, String, String, () -> Unit) -> Unit
+    onPublish: (String, String, String, String, String, String, String, Boolean, String, String, String, String, Boolean, () -> Unit) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var title by remember { mutableStateOf("") }
     var subject by remember(subjects) { mutableStateOf(subjects.firstOrNull() ?: "Mathematics") }
     var category by remember(categories) { mutableStateOf(categories.firstOrNull() ?: "Class 9-10") }
@@ -1520,6 +1531,50 @@ private fun AdminPublishBookForm(
     var chTitle by remember { mutableStateOf("") }
     var chBody by remember { mutableStateOf("") }
     var coverImageUrl by remember { mutableStateOf("") }
+    var bookPdfUrl by remember { mutableStateOf("") }
+    var allowDownload by remember { mutableStateOf(true) }
+
+    var isUploadingBookPdf by remember { mutableStateOf(false) }
+    var bookPdfProgress by remember { mutableFloatStateOf(0f) }
+    var bookPdfStatus by remember { mutableStateOf<String?>(null) }
+    var bookPdfError by remember { mutableStateOf<String?>(null) }
+
+    val bookPdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isUploadingBookPdf = true
+                bookPdfProgress = 0.05f
+                bookPdfError = null
+                bookPdfStatus = "Uploading Full Book PDF to Cloudinary ($cloudName)..."
+                val result = CloudinaryService.uploadFromUri(
+                    context = context,
+                    uri = uri,
+                    cloudName = cloudName,
+                    uploadPreset = uploadPreset,
+                    mediaType = CloudinaryMediaType.PDF,
+                    onProgress = { p -> bookPdfProgress = p }
+                )
+                isUploadingBookPdf = false
+                result.onSuccess { uploaded ->
+                    bookPdfUrl = uploaded.secureUrl
+                    if (title.isBlank()) {
+                        title = uploaded.originalFileName.substringBeforeLast('.').replace('_', ' ').take(80)
+                    }
+                    val sizeKb = (uploaded.bytes / 1024L).coerceAtLeast(1L)
+                    bookPdfStatus = "Book PDF uploaded to Cloudinary (${sizeKb} KB)!"
+                }.onFailure { err ->
+                    bookPdfStatus = null
+                    bookPdfError = err.localizedMessage ?: "Book PDF upload failed."
+                }
+            }
+        }
+    }
+
+    val hasValidBookLink = CoAdminSecurity.isValidHttpsUrl(bookPdfUrl.trim())
+    val canPublish = !isUploadingBookPdf && title.trim().length >= 2 &&
+        (hasValidBookLink || (chTitle.trim().length >= 2 && chBody.isNotBlank()))
 
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -1534,6 +1589,103 @@ private fun AdminPublishBookForm(
                 onThumbnailUrlChange = { coverImageUrl = it },
                 testTagPrefix = "book"
             )
+
+            // Full Book PDF Upload OR External Book Link (NCERT / Google Drive / Web)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = NavyPrimary.copy(alpha = 0.06f),
+                border = BorderStroke(1.2.dp, NavyPrimary.copy(alpha = 0.28f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Full Book PDF or External Book Link",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = NavyPrimary
+                    )
+                    Text(
+                        text = "Upload complete textbook PDF via Cloudinary OR paste any NCERT / Google Drive / web PDF link below (no need to type chapters manually).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = { bookPdfLauncher.launch(arrayOf("application/pdf")) },
+                        enabled = !isUploadingBookPdf,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = VividCoral),
+                        modifier = Modifier.fillMaxWidth().height(46.dp).testTag("pick_book_pdf_button")
+                    ) {
+                        if (isUploadingBookPdf) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Uploading PDF ${(bookPdfProgress * 100).toInt()}%...", fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(Icons.Filled.PictureAsPdf, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Upload Full Book PDF (Cloudinary)", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (isUploadingBookPdf) {
+                        LinearProgressIndicator(
+                            progress = { bookPdfProgress },
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                            color = VividCoral,
+                            strokeCap = StrokeCap.Round
+                        )
+                    }
+                    if (bookPdfStatus != null) {
+                        Text(bookPdfStatus!!, style = MaterialTheme.typography.labelSmall, color = EmeraldSecondary, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (bookPdfError != null) {
+                        Text(bookPdfError!!, style = MaterialTheme.typography.labelSmall, color = ErrorRed)
+                    }
+                    OutlinedTextField(
+                        value = bookPdfUrl,
+                        onValueChange = { bookPdfUrl = it },
+                        label = { Text("Full Book PDF / External Link (https://...)") },
+                        placeholder = { Text("https://ncert.nic.in/... or Google Drive / Cloudinary link") },
+                        leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null) },
+                        isError = bookPdfUrl.isNotBlank() && !hasValidBookLink,
+                        supportingText = {
+                            when {
+                                bookPdfUrl.isBlank() -> Text("Optional if writing Chapter 1 text below")
+                                hasValidBookLink -> Text("Valid HTTPS book link — opens directly inside app!", color = EmeraldSecondary)
+                                else -> Text("Enter a valid https:// link", color = ErrorRed)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("book_pdf_url_input")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (allowDownload) "Book PDF Download: ON" else "Book PDF Download: OFF (View-Only)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (allowDownload) EmeraldSecondary else AmberAccent
+                            )
+                            Text(
+                                text = if (allowDownload) "Students can read in-app or download" else "Students can read inside app only",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = allowDownload,
+                            onCheckedChange = { allowDownload = it },
+                            modifier = Modifier.testTag("book_allow_download_switch")
+                        )
+                    }
+                }
+            }
+
             OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Textbook Title") }, modifier = Modifier.fillMaxWidth())
             Text("Subject", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1554,16 +1706,35 @@ private fun AdminPublishBookForm(
             }
             OutlinedTextField(value = classLevel, onValueChange = { classLevel = it }, label = { Text("Class (e.g. Class 10)") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Book Description") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = chTitle, onValueChange = { chTitle = it }, label = { Text("Chapter 1 Title") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = chBody, onValueChange = { chBody = it }, label = { Text("Chapter 1 Content Paragraphs") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = chTitle,
+                onValueChange = { chTitle = it },
+                label = {
+                    Text(if (hasValidBookLink) "Chapter 1 Title (Optional)" else "Chapter 1 Title")
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = chBody,
+                onValueChange = { chBody = it },
+                label = {
+                    Text(if (hasValidBookLink) "Chapter 1 Content Paragraphs (Optional)" else "Chapter 1 Content Paragraphs")
+                },
+                minLines = 3,
+                modifier = Modifier.fillMaxWidth()
+            )
             Button(
                 onClick = {
-                    onPublish(title, subject, classLevel, category, board, "English", desc, false, chTitle, chBody, coverImageUrl.trim()) {
-                        title = ""; desc = ""; chTitle = ""; chBody = ""; coverImageUrl = ""
+                    onPublish(
+                        title, subject, classLevel, category, board, "English", desc, false,
+                        chTitle, chBody, coverImageUrl.trim(), bookPdfUrl.trim(), allowDownload
+                    ) {
+                        title = ""; desc = ""; chTitle = ""; chBody = ""
+                        coverImageUrl = ""; bookPdfUrl = ""; allowDownload = true; bookPdfStatus = null
                     }
                 },
-                enabled = title.length >= 2 && chTitle.length >= 2 && chBody.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+                enabled = canPublish,
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("publish_textbook_button"),
                 shape = RoundedCornerShape(14.dp)
             ) { Text("Publish Textbook to Cloud", fontWeight = FontWeight.Bold) }
         }

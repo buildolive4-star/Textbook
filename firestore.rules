@@ -187,6 +187,8 @@ service cloud.firestore {
         data.published is bool &&
         data.accentHex is string && data.accentHex.size() >= 7 && data.accentHex.size() <= 9 &&
         (!('coverImageUrl' in data) || data.coverImageUrl == '' || isHttpsUrl(data.coverImageUrl, 1000)) &&
+        (!('bookPdfUrl' in data) || data.bookPdfUrl == '' || isHttpsUrl(data.bookPdfUrl, 1000)) &&
+        (!('allowDownload' in data) || data.allowDownload is bool) &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         data.createdAt is timestamp && data.createdAt <= request.time &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -518,7 +520,8 @@ service cloud.firestore {
         incoming().keys().hasOnly([
           'title', 'subject', 'classLevel', 'category', 'board', 'medium',
           'academicYear', 'description', 'chapterCount', 'premiumOnly',
-          'published', 'accentHex', 'coverImageUrl', 'createdBy', 'createdAt', 'updatedAt'
+          'published', 'accentHex', 'coverImageUrl', 'bookPdfUrl', 'allowDownload',
+          'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidTextbook(incoming());
 
@@ -531,7 +534,7 @@ service cloud.firestore {
           ((isTeacher() || isActiveCoAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'subject', 'classLevel', 'category', 'board', 'medium',
             'academicYear', 'description', 'chapterCount', 'premiumOnly',
-            'published', 'accentHex', 'coverImageUrl', 'updatedAt'
+            'published', 'accentHex', 'coverImageUrl', 'bookPdfUrl', 'allowDownload', 'updatedAt'
           ]))
         );
 
@@ -566,7 +569,7 @@ service cloud.firestore {
           incoming().createdBy == existing().createdBy &&
           incoming().createdAt == existing().createdAt && (
             isAdmin() ||
-            (isTeacher() && incoming().diff(existing()).affectedKeys().hasOnly([
+            ((isTeacher() || isActiveCoAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly([
               'chapterNumber', 'title', 'summary', 'paragraphs',
               'keyPoints', 'estimatedMinutes', 'published', 'updatedAt'
             ]))

@@ -511,12 +511,15 @@ class MainViewModel(
         firstChapterTitle: String,
         firstChapterBody: String,
         coverImageUrl: String = "",
+        bookPdfUrl: String = "",
+        allowDownload: Boolean = true,
         onComplete: () -> Unit
     ) {
         viewModelScope.launch {
             val res = repository.publishTextbookWithChapter(
                 title, subject, classLevel, category, board, medium,
-                description, premiumOnly, firstChapterTitle, firstChapterBody, coverImageUrl
+                description, premiumOnly, firstChapterTitle, firstChapterBody,
+                coverImageUrl, bookPdfUrl, allowDownload
             )
             if (res.isSuccess) {
                 _statusBanner.value = "Textbook published live to Firestore!"
@@ -563,11 +566,14 @@ class MainViewModel(
         description: String,
         premiumOnly: Boolean,
         coverImageUrl: String,
+        bookPdfUrl: String = existing.bookPdfUrl,
+        allowDownload: Boolean = existing.allowDownload,
         onComplete: () -> Unit
     ) {
         viewModelScope.launch {
             val res = repository.upsertTextbook(
-                existing, title, subject, classLevel, category, board, medium, description, premiumOnly, coverImageUrl
+                existing, title, subject, classLevel, category, board, medium,
+                description, premiumOnly, coverImageUrl, bookPdfUrl, allowDownload
             )
             if (res.isSuccess) {
                 _statusBanner.value = "Textbook updated live!"
@@ -908,7 +914,9 @@ class MainViewModel(
         viewModelScope.launch {
             val res = repository.syncStarterCurriculumToCloud()
             _statusBanner.value = if (res.isSuccess) {
-                "Synced ${res.getOrNull() ?: 0} textbooks & chapters to Firestore!"
+                val added = res.getOrNull() ?: 0
+                if (added > 0) "Synced $added starter textbooks & chapters to Firestore!"
+                else "All starter textbooks are already synced with Firestore!"
             } else {
                 res.exceptionOrNull()?.localizedMessage ?: "Admin privileges required to sync catalog."
             }

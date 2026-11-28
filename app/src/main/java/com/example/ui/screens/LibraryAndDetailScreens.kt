@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -72,6 +73,7 @@ import com.example.data.model.Chapter
 import com.example.data.model.CurriculumCatalog
 import com.example.data.model.ReadingProgress
 import com.example.data.model.Textbook
+import com.example.ui.components.InAppPdfViewerDialog
 import com.example.ui.components.TextbookCoverCard
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AmberAccent
@@ -312,6 +314,8 @@ fun TextbookDetailScreen(
         .map { it.substringBefore(":") }
         .toSet()
     val pct = (progress?.progressPercent ?: 0L).toInt()
+    val hasBookLink = CoAdminSecurity.isValidHttpsUrl(book.bookPdfUrl)
+    var showFullBookViewer by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -488,14 +492,20 @@ fun TextbookDetailScreen(
                             ) {
                                 Button(
                                     onClick = {
-                                        val targetChapter = progress?.lastChapterId
-                                            ?.takeIf { id -> chapters.any { it.id == id } }
-                                            ?: chapters.firstOrNull()?.id
-                                        if (targetChapter != null) {
-                                            onOpenChapter(targetChapter)
+                                        if (hasBookLink && chapters.size <= 1) {
+                                            showFullBookViewer = true
+                                        } else {
+                                            val targetChapter = progress?.lastChapterId
+                                                ?.takeIf { id -> chapters.any { it.id == id } }
+                                                ?: chapters.firstOrNull()?.id
+                                            if (targetChapter != null) {
+                                                onOpenChapter(targetChapter)
+                                            } else if (hasBookLink) {
+                                                showFullBookViewer = true
+                                            }
                                         }
                                     },
-                                    enabled = chapters.isNotEmpty(),
+                                    enabled = chapters.isNotEmpty() || hasBookLink,
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = Color.White,
@@ -506,10 +516,17 @@ fun TextbookDetailScreen(
                                         .height(48.dp)
                                         .testTag("start_reading_button")
                                 ) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                                    Icon(
+                                        imageVector = if (hasBookLink && chapters.size <= 1) Icons.Filled.PictureAsPdf else Icons.Filled.PlayArrow,
+                                        contentDescription = null
+                                    )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (progress != null) strings.continueReading else strings.startReading,
+                                        text = when {
+                                            hasBookLink && chapters.size <= 1 -> "Read Full Book"
+                                            progress != null -> strings.continueReading
+                                            else -> strings.startReading
+                                        },
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -526,6 +543,28 @@ fun TextbookDetailScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(if (isSaved) "Saved" else "Save")
+                                }
+                            }
+
+                            if (hasBookLink) {
+                                Button(
+                                    onClick = { showFullBookViewer = true },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AmberAccent,
+                                        contentColor = Color.White
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(46.dp)
+                                        .testTag("read_full_book_pdf_button")
+                                ) {
+                                    Icon(Icons.Filled.PictureAsPdf, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (book.allowDownload) "Open Full Book PDF / Link" else "Read Full Book (View-Only)",
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }
@@ -624,6 +663,24 @@ fun TextbookDetailScreen(
                 }
             }
         }
+    }
+
+    if (showFullBookViewer && hasBookLink) {
+        InAppPdfViewerDialog(
+            title = book.title,
+            pdfUrl = book.bookPdfUrl,
+            allowDownload = book.allowDownload,
+            onShareLink = {
+                ContentShareHelper.shareTextbook(
+                    context = context,
+                    bookId = book.id,
+                    title = book.title,
+                    subject = book.subject,
+                    classLevel = book.classLevel
+                )
+            },
+            onDismiss = { showFullBookViewer = false }
+        )
     }
 }
 

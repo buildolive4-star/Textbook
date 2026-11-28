@@ -622,11 +622,11 @@ private fun AuthenticatedTextbookShell(
                                 mainViewModel.toggleStudyMaterialShowOnHome(mat, showHome)
                             },
                             onDeleteStudyMaterial = { id -> mainViewModel.deleteStudyMaterial(id) },
-                            onPublishTextbook = { title, subj, cls, cat, brd, med, desc, prem, chT, chB, coverUrl, done ->
-                                mainViewModel.publishTextbook(title, subj, cls, cat, brd, med, desc, prem, chT, chB, coverUrl, done)
+                            onPublishTextbook = { title, subj, cls, cat, brd, med, desc, prem, chT, chB, coverUrl, pdfUrl, allowDl, done ->
+                                mainViewModel.publishTextbook(title, subj, cls, cat, brd, med, desc, prem, chT, chB, coverUrl, pdfUrl, allowDl, done)
                             },
-                            onUpdateTextbook = { book, title, subj, cls, cat, brd, med, desc, prem, coverUrl, done ->
-                                mainViewModel.updateTextbook(book, title, subj, cls, cat, brd, med, desc, prem, coverUrl, done)
+                            onUpdateTextbook = { book, title, subj, cls, cat, brd, med, desc, prem, coverUrl, pdfUrl, allowDl, done ->
+                                mainViewModel.updateTextbook(book, title, subj, cls, cat, brd, med, desc, prem, coverUrl, pdfUrl, allowDl, done)
                             },
                             onDeleteTextbook = { id -> mainViewModel.deleteTextbook(id) },
                             onPublishAssessment = { t, s, cls, m, dur, p, opts, ci, exp, done ->

@@ -82,6 +82,8 @@ import com.example.data.model.CurriculumCatalog
 import com.example.data.model.LiveClass
 import com.example.data.model.StudyMaterial
 import com.example.data.model.Textbook
+import com.example.data.cloudinary.CloudinaryMediaType
+import com.example.data.cloudinary.CloudinaryService
 import com.example.data.remote.ImgBbService
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.ElectricCyan
@@ -991,14 +993,20 @@ fun EditStudyMaterialDialog(
 @Composable
 fun EditTextbookDialog(
     book: Textbook,
+    cloudName: String,
+    uploadPreset: String,
     subjects: List<String>,
     categories: List<String>,
     onDismiss: () -> Unit,
     onSave: (
         title: String, subject: String, classLevel: String, category: String,
-        board: String, medium: String, description: String, premiumOnly: Boolean, coverImageUrl: String
+        board: String, medium: String, description: String, premiumOnly: Boolean,
+        coverImageUrl: String, bookPdfUrl: String, allowDownload: Boolean
     ) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var title by remember(book.id) { mutableStateOf(book.title) }
     var subject by remember(book.id) { mutableStateOf(book.subject) }
     var classLevel by remember(book.id) { mutableStateOf(book.classLevel) }
@@ -1008,6 +1016,43 @@ fun EditTextbookDialog(
     var description by remember(book.id) { mutableStateOf(book.description) }
     var premiumOnly by remember(book.id) { mutableStateOf(book.premiumOnly) }
     var coverImageUrl by remember(book.id) { mutableStateOf(book.coverImageUrl) }
+    var bookPdfUrl by remember(book.id) { mutableStateOf(book.bookPdfUrl) }
+    var allowDownload by remember(book.id) { mutableStateOf(book.allowDownload) }
+
+    var isUploadingPdf by remember { mutableStateOf(false) }
+    var pdfProgress by remember { mutableFloatStateOf(0f) }
+    var pdfStatus by remember { mutableStateOf<String?>(null) }
+    var pdfError by remember { mutableStateOf<String?>(null) }
+
+    val pdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isUploadingPdf = true
+                pdfProgress = 0.05f
+                pdfError = null
+                pdfStatus = "Uploading PDF to Cloudinary..."
+                val result = CloudinaryService.uploadFromUri(
+                    context = context,
+                    uri = uri,
+                    cloudName = cloudName,
+                    uploadPreset = uploadPreset,
+                    mediaType = CloudinaryMediaType.PDF,
+                    onProgress = { p -> pdfProgress = p }
+                )
+                isUploadingPdf = false
+                result.onSuccess { uploaded ->
+                    bookPdfUrl = uploaded.secureUrl
+                    val sizeKb = (uploaded.bytes / 1024L).coerceAtLeast(1L)
+                    pdfStatus = "PDF uploaded (${sizeKb} KB)"
+                }.onFailure { err ->
+                    pdfStatus = null
+                    pdfError = err.localizedMessage ?: "PDF upload failed."
+                }
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1037,6 +1082,44 @@ fun EditTextbookDialog(
                     onThumbnailUrlChange = { coverImageUrl = it },
                     testTagPrefix = "edit_book"
                 )
+                OutlinedButton(
+                    onClick = { pdfLauncher.launch(arrayOf("application/pdf")) },
+                    enabled = !isUploadingPdf,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isUploadingPdf) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Uploading ${(pdfProgress * 100).toInt()}%...")
+                    } else {
+                        Icon(Icons.Filled.PictureAsPdf, contentDescription = null, tint = VividCoral, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Upload Full Book PDF (Cloudinary)")
+                    }
+                }
+                if (pdfStatus != null) {
+                    Text(pdfStatus!!, style = MaterialTheme.typography.labelSmall, color = EmeraldSecondary)
+                }
+                if (pdfError != null) {
+                    Text(pdfError!!, style = MaterialTheme.typography.labelSmall, color = ErrorRed)
+                }
+                OutlinedTextField(
+                    value = bookPdfUrl,
+                    onValueChange = { bookPdfUrl = it },
+                    label = { Text("Full Book PDF / External Link (https://...)") },
+                    leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Allow Book PDF Download", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Switch(checked = allowDownload, onCheckedChange = { allowDownload = it })
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1049,8 +1132,13 @@ fun EditTextbookDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(title, subject, classLevel, category, board, medium, description, premiumOnly, coverImageUrl) },
-                enabled = title.trim().length >= 2 && subject.trim().length >= 2 && category.trim().length >= 2
+                onClick = {
+                    onSave(
+                        title, subject, classLevel, category, board, medium, description,
+                        premiumOnly, coverImageUrl.trim(), bookPdfUrl.trim(), allowDownload
+                    )
+                },
+                enabled = !isUploadingPdf && title.trim().length >= 2 && subject.trim().length >= 2 && category.trim().length >= 2
             ) { Text("Save Book") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
