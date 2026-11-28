@@ -96,6 +96,8 @@ fun LibraryScreen(
     val progressByBook = remember(readingProgressList) {
         readingProgressList.associateBy { it.bookId }
     }
+    val categoryOptions = remember(activeCategories) { listOf("All") + activeCategories.distinct() }
+    val subjectOptions = remember(activeSubjects) { listOf("All") + activeSubjects.distinct() }
 
     val filteredBooks = remember(textbooks, searchQuery, selectedCategory, selectedSubject, selectedBoard) {
         textbooks.filter { book ->
@@ -196,7 +198,6 @@ fun LibraryScreen(
         // Class Category Chips
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val categoryOptions = remember(activeCategories) { listOf("All") + activeCategories.distinct() }
                 items(categoryOptions) { category ->
                     FilterChip(
                         selected = selectedCategory == category,
@@ -210,8 +211,7 @@ fun LibraryScreen(
         // Subject & Board Quick Filters
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val subjects = remember(activeSubjects) { listOf("All") + activeSubjects.distinct() }
-                items(subjects) { subj ->
+                items(subjectOptions) { subj ->
                     FilterChip(
                         selected = selectedSubject == subj,
                         onClick = { selectedSubject = subj },
