@@ -71,6 +71,7 @@ class MainViewModel(
     init {
         viewModelScope.launch {
             repository.ensureUserProfileExists(initialDisplayName, initialEmail)
+            repository.ensureDefaultCoAdminSeeded()
         }
     }
 

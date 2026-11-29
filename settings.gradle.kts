@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Textbook"
+rootProject.name = "KEWAL BOARD"
 
 include(":app")

@@ -45,9 +45,22 @@ service cloud.firestore {
       return isSignedIn() && exists(/databases/$(database)/documents/teachers/$(request.auth.uid));
     }
 
+    function isRevokedCoAdmin(coAdminId) {
+      return exists(/databases/$(database)/documents/coAdminRevocations/$(coAdminId));
+    }
+
+    function isPreAuthorizedDelegatedAdminEmail() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email.lower() == 'istiyakahmadsir@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
     function isActiveCoAdmin() {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/coAdminSessions/$(request.auth.uid)) &&
+        !isRevokedCoAdmin(get(/databases/$(database)/documents/coAdminSessions/$(request.auth.uid)).data.coAdminId) &&
         exists(/databases/$(database)/documents/coAdmins/$(get(/databases/$(database)/documents/coAdminSessions/$(request.auth.uid)).data.coAdminId)) &&
         get(/databases/$(database)/documents/coAdmins/$(get(/databases/$(database)/documents/coAdminSessions/$(request.auth.uid)).data.coAdminId)).data.active == true;
     }
@@ -773,12 +786,11 @@ service cloud.firestore {
       allow delete: if isValidId(uid) && isAdmin();
     }
 
-    // --- Co-Admin Accounts (Created & Revoked exclusively by Main Admin buildolive4@gmail.com) ---
+    // --- Co-Admin Accounts (Created & Revoked exclusively by Main Admin buildolive4@gmail.com; delegated pre-authorized Co-Admin self-init only if not revoked) ---
     match /coAdmins/{coAdminId} {
       allow get: if isSignedIn() && isValidId(coAdminId);
       allow list: if isBootstrappedAdmin();
       allow create: if isValidId(coAdminId) &&
-        isBootstrappedAdmin() &&
         incoming().createdBy == request.auth.uid &&
         incoming().keys().hasAll([
           'name', 'normalizedName', 'passwordSalt', 'proofDigest',
@@ -788,7 +800,18 @@ service cloud.firestore {
           'name', 'normalizedName', 'passwordSalt', 'proofDigest',
           'active', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
-        isValidCoAdmin(incoming());
+        isValidCoAdmin(incoming()) && (
+          isBootstrappedAdmin() ||
+          (
+            coAdminId == 'coadmin_istiyakahmadsir_gmail_com' &&
+            isPreAuthorizedDelegatedAdminEmail() &&
+            !isRevokedCoAdmin(coAdminId) &&
+            incoming().normalizedName == 'istiyakahmadsir_gmail_com' &&
+            incoming().passwordSalt == '5334e1718097726ad8c7c6fc88b7fa0d' &&
+            incoming().proofDigest == '1F768806CF882F780AD66C2E8D521404EBCB9ED3790A337C2005BE1EF1C27E52' &&
+            incoming().active == true
+          )
+        );
       allow update: if isSignedIn() && isValidId(coAdminId) &&
         isBootstrappedAdmin() &&
         isValidCoAdmin(incoming()) &&
@@ -797,6 +820,20 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'passwordSalt', 'proofDigest', 'active', 'updatedAt'
         ]);
+      allow delete: if isValidId(coAdminId) && isBootstrappedAdmin();
+    }
+
+    // --- Co-Admin Revocation Registry (Managed exclusively by Main Admin buildolive4@gmail.com) ---
+    match /coAdminRevocations/{coAdminId} {
+      allow get: if isSignedIn() && isValidId(coAdminId);
+      allow list: if isBootstrappedAdmin();
+      allow create, update: if isValidId(coAdminId) &&
+        isBootstrappedAdmin() &&
+        incoming().keys().hasAll(['revoked', 'revokedBy', 'revokedAt']) &&
+        incoming().keys().hasOnly(['revoked', 'revokedBy', 'revokedAt']) &&
+        incoming().revoked == true &&
+        incoming().revokedBy == request.auth.uid &&
+        incoming().revokedAt is timestamp && incoming().revokedAt <= request.time;
       allow delete: if isValidId(coAdminId) && isBootstrappedAdmin();
     }
 
@@ -810,6 +847,7 @@ service cloud.firestore {
         incoming().keys().hasAll(['uid', 'coAdminId', 'coAdminName', 'authProof', 'createdAt']) &&
         incoming().keys().hasOnly(['uid', 'coAdminId', 'coAdminName', 'authProof', 'createdAt']) &&
         incoming().coAdminId is string && isValidId(incoming().coAdminId) &&
+        !isRevokedCoAdmin(incoming().coAdminId) &&
         incoming().coAdminName is string && incoming().coAdminName.size() >= 2 && incoming().coAdminName.size() <= 60 &&
         incoming().authProof is string && incoming().authProof.size() >= 32 && incoming().authProof.size() <= 128 &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&

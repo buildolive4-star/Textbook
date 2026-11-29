@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">Textbook</string>
-    <string name="app_tagline">Learn Better, Grow Smarter.</string>
+    <string name="app_name">KEWAL BOARD</string>
+    <string name="app_tagline">Learn • Prepare • Excel</string>
     <string name="sign_in_with_google">Continue with Google</string>
     <string name="onboarding_title">Personalize Your Classroom</string>
     <string name="onboarding_subtitle">Choose your board, class, medium, and subjects to tailor your textbooks and quizzes.</string>

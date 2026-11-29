@@ -297,7 +297,7 @@ fun AdminPanelScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Textbook Admin Panel",
+                            text = "KEWAL BOARD Admin Panel",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -1469,8 +1469,8 @@ private fun CreateCoAdminCard(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Co-Admin Name") },
-                placeholder = { Text("e.g. Rahul Sir") },
+                label = { Text("Co-Admin Name or Email") },
+                placeholder = { Text("e.g. teacher@gmail.com or Rahul Sir") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("coadmin_name_input")
             )
@@ -2206,14 +2206,15 @@ fun CoAdminLoginDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Enter your Admin Name and Password to open the Textbook Admin Panel.",
+                    text = "Enter your Admin Email/Name and Password to open the KEWAL BOARD Admin Panel.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it; errorMessage = null },
-                    label = { Text("Admin Name") },
+                    label = { Text("Admin Email or Name") },
+                    placeholder = { Text("e.g. Istiyakahmadsir@gmail.com") },
                     singleLine = true,
                     enabled = !isVerifying,
                     modifier = Modifier.fillMaxWidth().testTag("coadmin_login_name")

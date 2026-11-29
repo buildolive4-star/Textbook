@@ -27,6 +27,16 @@ val GoldMedal = Color(0xFFFFB703)
 val SilverMedal = Color(0xFF94A3B8)
 val BronzeMedal = Color(0xFFCD7F32)
 
+// KEWAL BOARD Luxury Black + Golden Yellow + White Palette
+val KewalBlack = Color(0xFF050505)
+val KewalObsidian = Color(0xFF0E0E11)
+val KewalGlassSurface = Color(0xD9121216)
+val KewalGold = Color(0xFFFFC107)
+val KewalGoldBright = Color(0xFFFFDF6B)
+val KewalGoldDeep = Color(0xFFD49200)
+val KewalWhite = Color(0xFFFFFFFF)
+val KewalMutedText = Color(0xFFB8B8C2)
+
 val WarmWhiteBg = Color(0xFFF4F6FF)
 val SurfaceWhite = Color(0xFFFFFFFF)
 val SurfaceVariantLight = Color(0xFFECEFFD)

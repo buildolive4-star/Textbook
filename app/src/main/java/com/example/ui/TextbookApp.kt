@@ -74,6 +74,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.R
+import com.example.data.firebase.onGoogleSignInClicked
 import com.example.data.firebase.signOutUser
 import com.example.data.model.CurriculumCatalog
 import com.example.data.model.UiState
@@ -87,23 +88,26 @@ import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AiTeacherScreen
 import com.example.ui.screens.CoAdminLoginDialog
 import com.example.ui.screens.HomeDashboardScreen
+import com.example.ui.screens.KewalLoginScreen
+import com.example.ui.screens.KewalWelcomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.ProfileAndManagementScreen
 import com.example.ui.screens.QuizAndExamScreen
-import com.example.ui.screens.SplashAndAuthScreen
 import com.example.ui.screens.StudyMaterialAndVideosScreen
 import com.example.ui.screens.StudyPlannerAndProgressScreen
 import com.example.ui.screens.TextbookDetailScreen
 import com.example.ui.screens.TextbookReaderScreen
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.EmeraldSecondary
+import com.example.ui.theme.ThemePreferences
 import com.example.ui.viewmodel.AiTeacherViewModel
 import com.example.ui.viewmodel.MainViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 
 private object Routes {
     const val HOME = "home"
@@ -149,8 +153,20 @@ fun TextbookApp(
     onToggleDarkMode: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var showLanguagePicker by remember { mutableStateOf(false) }
+
+    val welcomeSeen by ThemePreferences.observeWelcomeSeen(context)
+        .collectAsStateWithLifecycle(initialValue = false)
+    var showLoginScreen by remember { mutableStateOf(false) }
+    var openRegistrationOnEntry by remember { mutableStateOf(false) }
+    var openAdminLoginOnEntry by remember { mutableStateOf(false) }
+    var isWelcomeSigningIn by remember { mutableStateOf(false) }
+    var welcomeError by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -161,13 +177,94 @@ fun TextbookApp(
     }
 
     val user = currentUser
-    if (user == null) {
-        SplashAndAuthScreen(
-            onOpenLanguagePicker = { showLanguagePicker = true },
-            onAuthSuccess = {
-                currentUser = Firebase.auth.currentUser
-            }
-        )
+    val shouldShowWelcomeOrLogin = user == null || !welcomeSeen || showLoginScreen
+
+    if (shouldShowWelcomeOrLogin) {
+        if (showLoginScreen) {
+            KewalLoginScreen(
+                isAlreadySignedIn = user != null,
+                signedInEmail = user?.email,
+                onBackToWelcome = { showLoginScreen = false },
+                onContinueToHome = {
+                    showLoginScreen = false
+                    openRegistrationOnEntry = false
+                    scope.launch { ThemePreferences.setWelcomeSeen(context, true) }
+                },
+                onOpenAdminLogin = if (user != null) {
+                    {
+                        showLoginScreen = false
+                        openRegistrationOnEntry = false
+                        openAdminLoginOnEntry = true
+                        scope.launch { ThemePreferences.setWelcomeSeen(context, true) }
+                    }
+                } else null,
+                onAuthSuccess = {
+                    currentUser = Firebase.auth.currentUser
+                    showLoginScreen = false
+                    openRegistrationOnEntry = false
+                    scope.launch { ThemePreferences.setWelcomeSeen(context, true) }
+                }
+            )
+        } else {
+            KewalWelcomeScreen(
+                isBusy = isWelcomeSigningIn,
+                errorMessage = welcomeError,
+                onSkipToHome = {
+                    welcomeError = null
+                    if (user != null) {
+                        openRegistrationOnEntry = false
+                        scope.launch { ThemePreferences.setWelcomeSeen(context, true) }
+                    } else {
+                        isWelcomeSigningIn = true
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            onAuthSuccess = {
+                                isWelcomeSigningIn = false
+                                currentUser = Firebase.auth.currentUser
+                                openRegistrationOnEntry = false
+                                scope.launch { ThemePreferences.setWelcomeSeen(context, true) }
+                            },
+                            onAuthError = { msg ->
+                                isWelcomeSigningIn = false
+                                welcomeError = msg
+                            },
+                            scope = scope,
+                            onAuthCancelled = { isWelcomeSigningIn = false }
+                        )
+                    }
+                },
+                onGetStarted = {
+                    welcomeError = null
+                    if (user != null) {
+                        openRegistrationOnEntry = true
+                        scope.launch { ThemePreferences.setWelcomeSeen(context, true) }
+                    } else {
+                        isWelcomeSigningIn = true
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            onAuthSuccess = {
+                                isWelcomeSigningIn = false
+                                currentUser = Firebase.auth.currentUser
+                                openRegistrationOnEntry = true
+                                scope.launch { ThemePreferences.setWelcomeSeen(context, true) }
+                            },
+                            onAuthError = { msg ->
+                                isWelcomeSigningIn = false
+                                welcomeError = msg
+                            },
+                            scope = scope,
+                            onAuthCancelled = { isWelcomeSigningIn = false }
+                        )
+                    }
+                },
+                onLoginClick = {
+                    welcomeError = null
+                    showLoginScreen = true
+                }
+            )
+        }
     } else {
         // Key composition and ViewModels by uid so signing out or switching accounts disposes old listeners cleanly
         key(user.uid) {
@@ -178,6 +275,10 @@ fun TextbookApp(
                 isDarkMode = isDarkMode,
                 currentLanguage = currentLanguage,
                 initialDeepLinkUri = initialDeepLinkUri,
+                openRegistrationOnEntry = openRegistrationOnEntry,
+                onRegistrationConsumed = { openRegistrationOnEntry = false },
+                openAdminLoginOnEntry = openAdminLoginOnEntry,
+                onAdminLoginConsumed = { openAdminLoginOnEntry = false },
                 onDeepLinkConsumed = onDeepLinkConsumed,
                 onOpenLanguagePicker = { showLanguagePicker = true },
                 onToggleDarkMode = onToggleDarkMode
@@ -205,6 +306,10 @@ private fun AuthenticatedTextbookShell(
     isDarkMode: Boolean,
     currentLanguage: AppLanguage,
     initialDeepLinkUri: String?,
+    openRegistrationOnEntry: Boolean,
+    onRegistrationConsumed: () -> Unit,
+    openAdminLoginOnEntry: Boolean,
+    onAdminLoginConsumed: () -> Unit,
     onDeepLinkConsumed: () -> Unit,
     onOpenLanguagePicker: () -> Unit,
     onToggleDarkMode: () -> Unit
@@ -309,13 +414,15 @@ private fun AuthenticatedTextbookShell(
         return
     }
 
-    if (profile != null && !profile.onboardingDone) {
+    if ((profile != null && !profile.onboardingDone) || openRegistrationOnEntry) {
         OnboardingScreen(
             existingProfile = profile,
-            isEditingFromProfile = false,
+            isEditingFromProfile = openRegistrationOnEntry && (profile?.onboardingDone == true),
             onOpenLanguagePicker = onOpenLanguagePicker,
             onSave = { name, board, cls, med, session, subjects ->
-                mainViewModel.saveAcademicPreferences(name, board, cls, med, session, subjects)
+                mainViewModel.saveAcademicPreferences(name, board, cls, med, session, subjects) {
+                    onRegistrationConsumed()
+                }
             }
         )
         return
@@ -349,6 +456,17 @@ private fun AuthenticatedTextbookShell(
     val openSubscriptions: () -> Unit = {
         openSubscriptionsSignal += 1
         navigateTopLevel(Routes.PROFILE)
+    }
+
+    LaunchedEffect(openAdminLoginOnEntry, hasAdminAccess) {
+        if (openAdminLoginOnEntry) {
+            onAdminLoginConsumed()
+            if (hasAdminAccess) {
+                navController.navigate(Routes.ADMIN_PANEL) { launchSingleTop = true }
+            } else {
+                showCoAdminLoginDialog = true
+            }
+        }
     }
 
     // Handle shared app deep links (textbook://open/book/{id}, /pdf/{id}, /video/{id}, /live/{id}, /test/{id})

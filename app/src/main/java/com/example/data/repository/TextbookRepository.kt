@@ -58,9 +58,22 @@ class TextbookRepository(
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
     }
 
+    companion object {
+        const val PREAUTH_COADMIN_EMAIL = "Istiyakahmadsir@gmail.com"
+        const val PREAUTH_COADMIN_DOC_ID = "coadmin_istiyakahmadsir_gmail_com"
+        private const val PREAUTH_COADMIN_NORM = "istiyakahmadsir_gmail_com"
+        private const val PREAUTH_COADMIN_SALT = "5334e1718097726ad8c7c6fc88b7fa0d"
+        private const val PREAUTH_COADMIN_DIGEST = "1F768806CF882F780AD66C2E8D521404EBCB9ED3790A337C2005BE1EF1C27E52"
+    }
+
     fun isCurrentUserBootstrappedAdmin(): Boolean {
         val user = auth.currentUser ?: return false
         return user.email.equals("buildolive4@gmail.com", ignoreCase = true) && user.isEmailVerified
+    }
+
+    fun isCurrentUserPreAuthorizedCoAdminEmail(): Boolean {
+        val user = auth.currentUser ?: return false
+        return user.email.equals(PREAUTH_COADMIN_EMAIL, ignoreCase = true) && user.isEmailVerified
     }
 
     private fun <T> Flow<T>.logFirestoreErrors(uid: String, op: OperationType, path: String): Flow<T> =
@@ -1454,6 +1467,40 @@ class TextbookRepository(
 
     // --- 9. Co-Admin Accounts & Cryptographic Session Login ---
 
+    /**
+     * One-time initializes the pre-authorized Co-Admin (Istiyakahmadsir@gmail.com) in Firestore
+     * if it has not been revoked by Main Admin (buildolive4@gmail.com).
+     * Uses precomputed PBKDF2-HMAC-SHA256 salt + SHA-256 proofDigest (never stores plaintext password).
+     */
+    suspend fun ensureDefaultCoAdminSeeded() {
+        val uid = auth.currentUser?.uid ?: return
+        if (!isCurrentUserBootstrappedAdmin() && !isCurrentUserPreAuthorizedCoAdminEmail()) return
+        try {
+            val revokedSnap = db.collection("coAdminRevocations").document(PREAUTH_COADMIN_DOC_ID).get().await()
+            if (revokedSnap.exists()) return
+            val docRef = db.collection("coAdmins").document(PREAUTH_COADMIN_DOC_ID)
+            val existing = docRef.get().await()
+            if (!existing.exists()) {
+                docRef.set(
+                    mapOf(
+                        "name" to PREAUTH_COADMIN_EMAIL,
+                        "normalizedName" to PREAUTH_COADMIN_NORM,
+                        "passwordSalt" to PREAUTH_COADMIN_SALT,
+                        "proofDigest" to PREAUTH_COADMIN_DIGEST,
+                        "active" to true,
+                        "createdBy" to uid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Non-fatal: e.g., if revoked or offline
+        }
+    }
+
     suspend fun createCoAdmin(name: String, password: String): Result<Unit> {
         var path = "coAdmins"
         return try {
@@ -1462,11 +1509,16 @@ class TextbookRepository(
             val normName = CoAdminSecurity.normalizeName(cleanName)
             val docId = CoAdminSecurity.buildCoAdminDocId(cleanName)
             if (cleanName.length < 2 || docId.isEmpty()) {
-                return Result.failure(IllegalArgumentException("Enter a valid Co-Admin name (min 2 letters)."))
+                return Result.failure(IllegalArgumentException("Enter a valid Co-Admin name or email (min 2 letters)."))
             }
             if (password.length < 4) {
                 return Result.failure(IllegalArgumentException("Password must be at least 4 characters."))
             }
+            // Clear any prior revocation record when Main Admin explicitly re-grants access
+            try {
+                db.collection("coAdminRevocations").document(docId).delete().await()
+            } catch (_: Exception) {}
+
             path = "coAdmins/$docId"
             val (salt, proofDigest) = withContext(Dispatchers.Default) {
                 val s = CoAdminSecurity.generateSaltHex()
@@ -1497,7 +1549,15 @@ class TextbookRepository(
     suspend fun deleteCoAdmin(coAdminId: String): Result<Unit> {
         val path = "coAdmins/$coAdminId"
         return try {
-            requireUserId()
+            val uid = requireUserId()
+            // Record permanent revocation first so pre-authorized Co-Admin cannot self-reseed
+            db.collection("coAdminRevocations").document(coAdminId).set(
+                mapOf(
+                    "revoked" to true,
+                    "revokedBy" to uid,
+                    "revokedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
             db.collection("coAdmins").document(coAdminId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1514,7 +1574,16 @@ class TextbookRepository(
             val uid = requireUserId()
             val docId = CoAdminSecurity.buildCoAdminDocId(name)
             if (docId.isEmpty() || password.isBlank()) {
-                return Result.failure(IllegalArgumentException("Enter both Admin Name and Password."))
+                return Result.failure(IllegalArgumentException("Enter both Admin Name/Email and Password."))
+            }
+            // Check revocation first
+            val revokedSnap = db.collection("coAdminRevocations").document(docId).get().await()
+            if (revokedSnap.exists()) {
+                return Result.failure(IllegalArgumentException("Admin access has been revoked by Main Admin."))
+            }
+            // If pre-authorized Co-Admin logs in before Main Admin opened the app, self-initialize once
+            if (docId == PREAUTH_COADMIN_DOC_ID) {
+                ensureDefaultCoAdminSeeded()
             }
             path = "coAdmins/$docId"
             val snap = db.collection("coAdmins").document(docId).get().await()
@@ -1533,7 +1602,7 @@ class TextbookRepository(
                 proof to CoAdminSecurity.constantTimeEquals(digest, account.proofDigest)
             }
             if (!matches) {
-                return Result.failure(IllegalArgumentException("Invalid admin name or password."))
+                return Result.failure(IllegalArgumentException("Invalid admin email/name or password."))
             }
 
             // Write cryptographically verified Co-Admin session (re-verified server-side in firestore.rules!)

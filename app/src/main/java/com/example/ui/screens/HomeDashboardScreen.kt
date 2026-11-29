@@ -78,8 +78,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
@@ -108,6 +111,9 @@ import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.ErrorRed
+import com.example.ui.theme.KewalBlack
+import com.example.ui.theme.KewalGold
+import com.example.ui.theme.KewalGoldDeep
 import com.example.ui.theme.NavyDark
 import com.example.ui.theme.NavyLight
 import com.example.ui.theme.NavyPrimary
@@ -245,23 +251,28 @@ fun HomeDashboardScreen(
                                 .size(48.dp)
                                 .clip(RoundedCornerShape(15.dp)),
                             shape = RoundedCornerShape(15.dp),
-                            border = BorderStroke(1.5.dp, NavyLight.copy(alpha = 0.45f)),
+                            border = BorderStroke(1.5.dp, KewalGold.copy(alpha = 0.85f)),
                             shadowElevation = 4.dp,
-                            color = NavyPrimary
+                            color = KewalBlack
                         ) {
                             Image(
-                                painter = painterResource(id = R.drawable.app_icon_textbook),
-                                contentDescription = "Textbook Logo",
+                                painter = painterResource(id = R.drawable.app_icon_kewal_board),
+                                contentDescription = "KEWAL BOARD Logo",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "TEXTBOOK",
+                                text = buildAnnotatedString {
+                                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.ExtraBold)) {
+                                        append("KEWAL ")
+                                    }
+                                    withStyle(SpanStyle(color = KewalGoldDeep, fontWeight = FontWeight.ExtraBold)) {
+                                        append("BOARD")
+                                    }
+                                },
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = NavyPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

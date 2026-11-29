@@ -103,8 +103,8 @@ fun appStringsFor(code: String): AppStrings = when (code.lowercase()) {
 }
 
 fun englishStrings() = AppStrings(
-    appName = "TEXTBOOK",
-    tagline = "Learn Better, Grow Smarter.",
+    appName = "KEWAL BOARD",
+    tagline = "Learn • Prepare • Excel",
     signInWithGoogle = "Continue with Google",
     authTitle = "Smart Digital Learning Platform",
     navHome = "Home",

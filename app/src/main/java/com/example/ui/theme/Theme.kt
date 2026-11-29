@@ -20,6 +20,7 @@ private val Context.themeDataStore by preferencesDataStore(name = "textbook_them
 
 object ThemePreferences {
     private val DARK_MODE_KEY = booleanPreferencesKey("dark_mode_enabled")
+    private val WELCOME_SEEN_KEY = booleanPreferencesKey("kewal_welcome_seen_v1")
     private val APP_LANGUAGE_KEY = stringPreferencesKey("app_language_code")
     private val CLOUDINARY_CLOUD_NAME_KEY = stringPreferencesKey("cloudinary_cloud_name")
     private val CLOUDINARY_UPLOAD_PRESET_KEY = stringPreferencesKey("cloudinary_upload_preset")
@@ -33,6 +34,15 @@ object ThemePreferences {
     suspend fun setDarkMode(context: Context, enabled: Boolean) {
         context.themeDataStore.edit { prefs ->
             prefs[DARK_MODE_KEY] = enabled
+        }
+    }
+
+    fun observeWelcomeSeen(context: Context): Flow<Boolean> =
+        context.themeDataStore.data.map { prefs -> prefs[WELCOME_SEEN_KEY] ?: false }
+
+    suspend fun setWelcomeSeen(context: Context, seen: Boolean) {
+        context.themeDataStore.edit { prefs ->
+            prefs[WELCOME_SEEN_KEY] = seen
         }
     }
 

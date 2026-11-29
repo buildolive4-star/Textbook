@@ -1,6 +1,6 @@
 {
-  "name": "Textbook",
-  "description": "Smart Digital Learning Platform - Learn Better, Grow Smarter.",
+  "name": "KEWAL BOARD",
+  "description": "KEWAL BOARD - Premium Digital Learning Platform. Learn, Prepare & Excel.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
