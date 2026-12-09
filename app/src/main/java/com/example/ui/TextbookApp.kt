@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -162,24 +163,29 @@ fun TextbookApp(
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var showLanguagePicker by remember { mutableStateOf(false) }
 
-    val welcomeSeen by ThemePreferences.observeWelcomeSeen(context)
+    val welcomeSeen by ThemePreferences.observeWelcomeSeen(context.applicationContext)
         .collectAsStateWithLifecycle(initialValue = false)
-    var showLoginScreen by remember { mutableStateOf(false) }
-    var openRegistrationOnEntry by remember { mutableStateOf(false) }
-    var openAdminLoginOnEntry by remember { mutableStateOf(false) }
+    var welcomeDismissedInSession by rememberSaveable { mutableStateOf(false) }
+    var showLoginScreen by rememberSaveable { mutableStateOf(false) }
+    var openRegistrationOnEntry by rememberSaveable { mutableStateOf(false) }
+    var openAdminLoginOnEntry by rememberSaveable { mutableStateOf(false) }
     var isWelcomeSigningIn by remember { mutableStateOf(false) }
     var welcomeError by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+            val updated = auth.currentUser
+            currentUser = updated
+            if (updated == null) {
+                welcomeDismissedInSession = false
+            }
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     val user = currentUser
-    val shouldShowWelcomeOrLogin = user == null || !welcomeSeen || showLoginScreen
+    val shouldShowWelcomeOrLogin = user == null || (!welcomeSeen && !welcomeDismissedInSession) || showLoginScreen
 
     if (shouldShowWelcomeOrLogin) {
         if (showLoginScreen) {
@@ -190,21 +196,24 @@ fun TextbookApp(
                 onContinueToHome = {
                     showLoginScreen = false
                     openRegistrationOnEntry = false
-                    scope.launch { ThemePreferences.setWelcomeSeen(context, true) }
+                    welcomeDismissedInSession = true
+                    scope.launch { ThemePreferences.setWelcomeSeen(context.applicationContext, true) }
                 },
                 onOpenAdminLogin = if (user != null) {
                     {
                         showLoginScreen = false
                         openRegistrationOnEntry = false
                         openAdminLoginOnEntry = true
-                        scope.launch { ThemePreferences.setWelcomeSeen(context, true) }
+                        welcomeDismissedInSession = true
+                        scope.launch { ThemePreferences.setWelcomeSeen(context.applicationContext, true) }
                     }
                 } else null,
-                onAuthSuccess = {
-                    currentUser = Firebase.auth.currentUser
+                onAuthSuccess = { signedInUser ->
+                    currentUser = signedInUser ?: Firebase.auth.currentUser
                     showLoginScreen = false
                     openRegistrationOnEntry = false
-                    scope.launch { ThemePreferences.setWelcomeSeen(context, true) }
+                    welcomeDismissedInSession = true
+                    scope.launch { ThemePreferences.setWelcomeSeen(context.applicationContext, true) }
                 }
             )
         } else {
@@ -215,24 +224,34 @@ fun TextbookApp(
                     welcomeError = null
                     if (user != null) {
                         openRegistrationOnEntry = false
-                        scope.launch { ThemePreferences.setWelcomeSeen(context, true) }
+                        welcomeDismissedInSession = true
+                        scope.launch { ThemePreferences.setWelcomeSeen(context.applicationContext, true) }
                     } else {
                         isWelcomeSigningIn = true
                         onGoogleSignInClicked(
                             context = context,
                             credentialManager = credentialManager,
-                            onAuthSuccess = {
+                            onAuthSuccess = { signedInUser ->
                                 isWelcomeSigningIn = false
-                                currentUser = Firebase.auth.currentUser
+                                welcomeError = null
+                                currentUser = signedInUser ?: Firebase.auth.currentUser
                                 openRegistrationOnEntry = false
-                                scope.launch { ThemePreferences.setWelcomeSeen(context, true) }
+                                welcomeDismissedInSession = true
+                                scope.launch { ThemePreferences.setWelcomeSeen(context.applicationContext, true) }
                             },
                             onAuthError = { msg ->
                                 isWelcomeSigningIn = false
                                 welcomeError = msg
                             },
                             scope = scope,
-                            onAuthCancelled = { isWelcomeSigningIn = false }
+                            onAuthCancelled = { reason ->
+                                isWelcomeSigningIn = false
+                                welcomeError = if (!reason.isNullOrBlank()) {
+                                    "Google Sign-In did not complete ($reason). Please select your account again or use Login."
+                                } else {
+                                    "Sign-in was cancelled. Tap Skip or Login to choose your Google account."
+                                }
+                            }
                         )
                     }
                 },
@@ -240,24 +259,34 @@ fun TextbookApp(
                     welcomeError = null
                     if (user != null) {
                         openRegistrationOnEntry = true
-                        scope.launch { ThemePreferences.setWelcomeSeen(context, true) }
+                        welcomeDismissedInSession = true
+                        scope.launch { ThemePreferences.setWelcomeSeen(context.applicationContext, true) }
                     } else {
                         isWelcomeSigningIn = true
                         onGoogleSignInClicked(
                             context = context,
                             credentialManager = credentialManager,
-                            onAuthSuccess = {
+                            onAuthSuccess = { signedInUser ->
                                 isWelcomeSigningIn = false
-                                currentUser = Firebase.auth.currentUser
+                                welcomeError = null
+                                currentUser = signedInUser ?: Firebase.auth.currentUser
                                 openRegistrationOnEntry = true
-                                scope.launch { ThemePreferences.setWelcomeSeen(context, true) }
+                                welcomeDismissedInSession = true
+                                scope.launch { ThemePreferences.setWelcomeSeen(context.applicationContext, true) }
                             },
                             onAuthError = { msg ->
                                 isWelcomeSigningIn = false
                                 welcomeError = msg
                             },
                             scope = scope,
-                            onAuthCancelled = { isWelcomeSigningIn = false }
+                            onAuthCancelled = { reason ->
+                                isWelcomeSigningIn = false
+                                welcomeError = if (!reason.isNullOrBlank()) {
+                                    "Google Sign-In did not complete ($reason). Please select your account again or use Login."
+                                } else {
+                                    "Sign-in was cancelled. Tap Get Started or Login to choose your Google account."
+                                }
+                            }
                         )
                     }
                 },
@@ -405,8 +434,12 @@ private fun AuthenticatedTextbookShell(
     val isPaidUser = (profile?.planTier ?: "FREE") != "FREE"
     val textbooks = (textbooksState as? UiState.Success)?.data ?: CurriculumCatalog.starterTextbooks
 
-    // Show onboarding once when profile loads and onboardingDone == false
-    if (profileState is UiState.Loading) {
+    var onboardingDismissedInSession by rememberSaveable(currentUserId) { mutableStateOf(false) }
+    var isSavingOnboarding by remember { mutableStateOf(false) }
+    var onboardingError by remember { mutableStateOf<String?>(null) }
+
+    // Show onboarding once when profile loads and onboardingDone == false (or when user explicitly tapped Get Started)
+    if (profileState is UiState.Loading && !onboardingDismissedInSession) {
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
@@ -416,15 +449,41 @@ private fun AuthenticatedTextbookShell(
         return
     }
 
-    if ((profile != null && !profile.onboardingDone) || openRegistrationOnEntry) {
+    val needsOnboarding = !onboardingDismissedInSession &&
+        ((profile != null && !profile.onboardingDone) || openRegistrationOnEntry)
+
+    if (needsOnboarding) {
         OnboardingScreen(
             existingProfile = profile,
             isEditingFromProfile = openRegistrationOnEntry && (profile?.onboardingDone == true),
+            isSaving = isSavingOnboarding,
+            errorMessage = onboardingError,
             onOpenLanguagePicker = onOpenLanguagePicker,
+            onSkipOnboarding = {
+                onboardingError = null
+                onboardingDismissedInSession = true
+                onRegistrationConsumed()
+            },
             onSave = { name, board, cls, med, session, subjects ->
-                mainViewModel.saveAcademicPreferences(name, board, cls, med, session, subjects) {
-                    onRegistrationConsumed()
-                }
+                onboardingError = null
+                isSavingOnboarding = true
+                mainViewModel.saveAcademicPreferences(
+                    displayName = name,
+                    board = board,
+                    classLevel = cls,
+                    medium = med,
+                    academicSession = session,
+                    subjects = subjects,
+                    onError = { err ->
+                        isSavingOnboarding = false
+                        onboardingError = err
+                    },
+                    onSaved = {
+                        isSavingOnboarding = false
+                        onboardingDismissedInSession = true
+                        onRegistrationConsumed()
+                    }
+                )
             }
         )
         return

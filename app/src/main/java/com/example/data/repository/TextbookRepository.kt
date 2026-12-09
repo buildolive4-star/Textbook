@@ -152,23 +152,57 @@ class TextbookRepository(
     ): Result<Unit> {
         var path = "users/unknown"
         return try {
-            val uid = requireUserId()
+            val user = auth.currentUser ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+            val uid = user.uid
             path = "users/$uid"
             val docRef = db.collection("users").document(uid)
-            val safeName = displayName.trim().ifBlank { "Student" }.take(80)
-            val safeSubjects = subjects.take(12)
-            docRef.update(
-                mapOf(
+            val safeName = displayName.trim().ifBlank { user.displayName?.trim()?.ifBlank { "Student" } ?: "Student" }.take(80)
+            val safeBoard = board.trim().let { if (it.length >= 2) it.take(50) else "CBSE" }
+            val safeClass = classLevel.trim().let { if (it.length >= 2) it.take(40) else "Class 10" }
+            val validMediums = setOf(
+                "English", "Hindi", "Tamil", "Telugu", "Bengali", "Marathi",
+                "Gujarati", "Kannada", "Malayalam", "Punjabi", "Odia",
+                "Urdu", "Assamese", "Sanskrit", "Maithili", "Bilingual"
+            )
+            val safeMedium = medium.trim().takeIf { it in validMediums } ?: "English"
+            val safeSession = academicSession.trim().let { if (it.length >= 4) it.take(20) else "2026-27" }
+            val safeSubjects = subjects.map { it.trim() }.filter { it.isNotEmpty() }.take(12)
+                .ifEmpty { listOf("Mathematics", "Science", "English") }
+
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                docRef.update(
+                    mapOf(
+                        "displayName" to safeName,
+                        "board" to safeBoard,
+                        "classLevel" to safeClass,
+                        "medium" to safeMedium,
+                        "academicSession" to safeSession,
+                        "subjects" to safeSubjects,
+                        "onboardingDone" to onboardingDone,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val payload = mapOf(
+                    "userId" to uid,
                     "displayName" to safeName,
-                    "board" to board,
-                    "classLevel" to classLevel,
-                    "medium" to medium,
-                    "academicSession" to academicSession.take(20),
+                    "email" to user.email?.take(120),
+                    "board" to safeBoard,
+                    "classLevel" to safeClass,
+                    "medium" to safeMedium,
+                    "academicSession" to safeSession,
                     "subjects" to safeSubjects,
                     "onboardingDone" to onboardingDone,
+                    "planTier" to "FREE",
+                    "studyMinutesTotal" to 0L,
+                    "streakDays" to 1L,
+                    "aiQueriesToday" to 0L,
+                    "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+                ).filterValues { it != null }
+                docRef.set(payload).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

@@ -348,6 +348,7 @@ class MainViewModel(
         medium: String,
         academicSession: String,
         subjects: List<String>,
+        onError: (String) -> Unit = {},
         onSaved: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -364,7 +365,9 @@ class MainViewModel(
                 _statusBanner.value = "Academic preferences saved"
                 onSaved()
             } else {
-                _statusBanner.value = res.exceptionOrNull()?.localizedMessage ?: "Could not save preferences"
+                val msg = res.exceptionOrNull()?.localizedMessage ?: "Could not save preferences"
+                _statusBanner.value = msg
+                onError(msg)
             }
         }
     }

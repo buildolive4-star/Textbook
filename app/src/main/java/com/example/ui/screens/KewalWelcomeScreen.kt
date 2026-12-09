@@ -107,6 +107,7 @@ import com.example.ui.theme.FinzoYellowDeep
 import com.example.ui.theme.FinzoYellowOutline
 import com.example.ui.theme.FinzoYellowSoft
 import com.example.ui.theme.SurfaceWhite
+import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.launch
 
 @Composable
@@ -934,7 +935,7 @@ fun KewalLoginScreen(
     onBackToWelcome: () -> Unit,
     onContinueToHome: () -> Unit,
     onOpenAdminLogin: (() -> Unit)? = null,
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: (FirebaseUser?) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1172,17 +1173,22 @@ fun KewalLoginScreen(
                                 onGoogleSignInClicked(
                                     context = context,
                                     credentialManager = credentialManager,
-                                    onAuthSuccess = {
+                                    onAuthSuccess = { signedInUser ->
                                         isSigningIn = false
-                                        onAuthSuccess()
+                                        onAuthSuccess(signedInUser)
                                     },
                                     onAuthError = { msg ->
                                         isSigningIn = false
                                         errorMessage = msg
                                     },
                                     scope = scope,
-                                    onAuthCancelled = {
+                                    onAuthCancelled = { reason ->
                                         isSigningIn = false
+                                        errorMessage = if (!reason.isNullOrBlank()) {
+                                            "Sign-in did not complete ($reason). Please tap Continue with Google and select your account again."
+                                        } else {
+                                            "Sign-in was cancelled. Tap Continue with Google to select an account."
+                                        }
                                     }
                                 )
                             }

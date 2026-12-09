@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -32,6 +33,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -54,7 +57,10 @@ import com.example.ui.i18n.LocalAppStrings
 fun OnboardingScreen(
     existingProfile: UserProfile?,
     isEditingFromProfile: Boolean = false,
+    isSaving: Boolean = false,
+    errorMessage: String? = null,
     onOpenLanguagePicker: () -> Unit = {},
+    onSkipOnboarding: (() -> Unit)? = null,
     onSave: (
         displayName: String,
         board: String,
@@ -105,11 +111,30 @@ fun OnboardingScreen(
                     .widthIn(max = 600.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.School,
-                    contentDescription = "Academic Setup",
-                    tint = MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.School,
+                        contentDescription = "Academic Setup",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    if (onSkipOnboarding != null) {
+                        TextButton(
+                            onClick = onSkipOnboarding,
+                            enabled = !isSaving,
+                            modifier = Modifier.testTag("onboarding_skip_button")
+                        ) {
+                            Text(
+                                text = "Skip →",
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
 
                 Text(
                     text = if (isEditingFromProfile) strings.academicPreferences else strings.onboardingTitle,
@@ -284,6 +309,21 @@ fun OnboardingScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                if (!errorMessage.isNullOrBlank()) {
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Button(
@@ -297,16 +337,25 @@ fun OnboardingScreen(
                             selectedSubjects.toList()
                         )
                     },
+                    enabled = !isSaving,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
                         .testTag("onboarding_save_button"),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Text(
-                        text = if (isEditingFromProfile) strings.savePreferences else strings.startLearning,
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    if (isSaving) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.5.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Text(
+                            text = if (isEditingFromProfile) strings.savePreferences else strings.startLearning,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))

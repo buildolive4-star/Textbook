@@ -271,7 +271,7 @@ fun SplashAndAuthScreen(
                                 onGoogleSignInClicked(
                                     context = context,
                                     credentialManager = credentialManager,
-                                    onAuthSuccess = {
+                                    onAuthSuccess = { _ ->
                                         isSigningIn = false
                                         onAuthSuccess()
                                     },
@@ -280,7 +280,7 @@ fun SplashAndAuthScreen(
                                         errorMessage = msg
                                     },
                                     scope = scope,
-                                    onAuthCancelled = {
+                                    onAuthCancelled = { _ ->
                                         isSigningIn = false
                                     }
                                 )
