@@ -100,6 +100,8 @@ import com.example.ui.screens.TextbookDetailScreen
 import com.example.ui.screens.TextbookReaderScreen
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.EmeraldSecondary
+import com.example.ui.theme.FinzoCharcoal
+import com.example.ui.theme.FinzoYellow
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.viewmodel.AiTeacherViewModel
 import com.example.ui.viewmodel.MainViewModel
@@ -554,9 +556,9 @@ private fun AuthenticatedTextbookShell(
                                             )
                                         },
                                         colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                            selectedIconColor = FinzoCharcoal,
+                                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                            indicatorColor = FinzoYellow,
                                             unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                             unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                         ),

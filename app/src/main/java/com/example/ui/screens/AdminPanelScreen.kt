@@ -297,7 +297,7 @@ fun AdminPanelScreen(
                 title = {
                     Column {
                         Text(
-                            text = "KEWAL BOARD Admin Panel",
+                            text = "Finzo Admin Panel",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -305,7 +305,7 @@ fun AdminPanelScreen(
                             text = if (isMainAdmin) "Main Admin • buildolive4@gmail.com"
                             else "Admin • ${coAdminSession?.coAdminName ?: "Active"}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = ElectricCyan
+                            color = Color(0xFFFABD02)
                         )
                     }
                 },
@@ -2206,7 +2206,7 @@ fun CoAdminLoginDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Enter your Admin Email/Name and Password to open the KEWAL BOARD Admin Panel.",
+                    text = "Enter your Admin Email/Name and Password to open the Finzo Admin Panel.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

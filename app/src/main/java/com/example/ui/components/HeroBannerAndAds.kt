@@ -97,13 +97,13 @@ fun AutoRotatingHeroBannerCarousel(
             add(
                 HeroSlide(
                     id = "live_classes",
-                    badge = if (liveClassCount > 0) "LIVE • $liveClassCount ACTIVE" else "ZOOM + CLOUDINARY HD",
+                    badge = if (liveClassCount > 0) "LIVE • $liveClassCount ACTIVE" else "FINZO ZOOM • HD LIVE",
                     title = "Live & Recorded Classes",
                     subtitle = "Join live Zoom doubt sessions & watch HD recorded video lectures anytime.",
                     ctaLabel = "Join Classes",
-                    accent = ElectricCyan,
-                    gradientStart = Color(0xEC0D1B3E),
-                    gradientMid = Color(0xB81E3A8A),
+                    accent = Color(0xFFFABD02),
+                    gradientStart = Color(0xEE1A1405),
+                    gradientMid = Color(0xBA7A5200),
                     imageRes = R.drawable.img_banner_live_classes,
                     icon = Icons.Filled.Videocam,
                     onClick = onOpenLiveClasses
@@ -112,13 +112,13 @@ fun AutoRotatingHeroBannerCarousel(
             add(
                 HeroSlide(
                     id = "test_series",
-                    badge = "GROUP EXAM • LIVE RANKS",
+                    badge = "FINZO EXAM • LIVE RANKS",
                     title = "All-India Test Series",
                     subtitle = "Compare marks, questions attempted & speed rank live with every candidate.",
                     ctaLabel = "Start Test",
                     accent = AmberAccent,
-                    gradientStart = Color(0xEE1F1147),
-                    gradientMid = Color(0xB54C1D95),
+                    gradientStart = Color(0xEE221905),
+                    gradientMid = Color(0xBA9A6200),
                     imageRes = R.drawable.img_banner_test_series,
                     icon = Icons.Filled.EmojiEvents,
                     onClick = onOpenTestSeries
@@ -131,9 +131,9 @@ fun AutoRotatingHeroBannerCarousel(
                     title = "Smart AI & Course PDFs",
                     subtitle = "Solve doubts in Hindi, Tamil, English & 12+ languages with unlimited course PDFs.",
                     ctaLabel = "Ask AI Tutor",
-                    accent = EmeraldSecondary,
-                    gradientStart = Color(0xEC062E2B),
-                    gradientMid = Color(0xB00F766E),
+                    accent = Color(0xFFFFE047),
+                    gradientStart = Color(0xEC181406),
+                    gradientMid = Color(0xB5694B00),
                     imageRes = R.drawable.img_banner_ai_notes,
                     icon = Icons.Filled.AutoAwesome,
                     onClick = onOpenAiTeacher
@@ -142,17 +142,17 @@ fun AutoRotatingHeroBannerCarousel(
             add(
                 HeroSlide(
                     id = "ad_free_pro",
-                    badge = if (isPaidUser) "PRO PASS • AD-FREE ACTIVE" else "GO PRO • ZERO ADS",
+                    badge = if (isPaidUser) "FINZO PRO • AD-FREE" else "FINZO PRO • ZERO ADS",
                     title = if (isPaidUser) "Ad-Free Pro Unlocked" else "Study 100% Ad-Free",
                     subtitle = if (isPaidUser) {
-                        "Enjoy unlimited AI doubts, all course PDFs & zero ads across Textbook."
+                        "Enjoy unlimited AI doubts, all course PDFs & zero ads across Finzo."
                     } else {
                         "Upgrade once to remove all ads & unlock unlimited AI Teacher + PDFs."
                     },
                     ctaLabel = if (isPaidUser) "Explore PDFs" else "Remove Ads",
-                    accent = if (isPaidUser) EmeraldSecondary else VividCoral,
-                    gradientStart = Color(0xEE1A1054),
-                    gradientMid = Color(0xBD3B28CC),
+                    accent = if (isPaidUser) EmeraldSecondary else Color(0xFFFABD02),
+                    gradientStart = Color(0xEE1F1704),
+                    gradientMid = Color(0xBD8A5D00),
                     imageRes = R.drawable.img_banner_test_series,
                     icon = Icons.Filled.WorkspacePremium,
                     onClick = if (isPaidUser) onOpenPdfNotes else onOpenProPlans

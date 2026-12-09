@@ -21,7 +21,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -87,26 +86,27 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.firebase.onGoogleSignInClicked
 import com.example.ui.theme.ErrorRed
-import com.example.ui.theme.KewalBlack
-import com.example.ui.theme.KewalGold
-import com.example.ui.theme.KewalGoldBright
-import com.example.ui.theme.KewalGoldDeep
-import com.example.ui.theme.KewalMutedText
-import com.example.ui.theme.KewalObsidian
-import com.example.ui.theme.KewalWhite
+import com.example.ui.theme.FinzoAmberText
+import com.example.ui.theme.FinzoCharcoal
+import com.example.ui.theme.FinzoCreamBg
+import com.example.ui.theme.FinzoEspresso
+import com.example.ui.theme.FinzoYellow
+import com.example.ui.theme.FinzoYellowBright
+import com.example.ui.theme.FinzoYellowCard
+import com.example.ui.theme.FinzoYellowDeep
+import com.example.ui.theme.FinzoYellowOutline
+import com.example.ui.theme.FinzoYellowSoft
+import com.example.ui.theme.SurfaceWhite
 import kotlinx.coroutines.launch
 
 @Composable
@@ -117,7 +117,6 @@ fun KewalWelcomeScreen(
     onGetStarted: () -> Unit,
     onLoginClick: () -> Unit
 ) {
-    // Smooth entrance animations for Hero Logo, Teacher Sticker, and Title
     val heroScale = remember { Animatable(0.84f) }
     val heroAlpha = remember { Animatable(0f) }
     val titleOffsetY = remember { Animatable(24f) }
@@ -125,7 +124,7 @@ fun KewalWelcomeScreen(
 
     LaunchedEffect(Unit) {
         launch {
-            heroAlpha.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+            heroAlpha.animateTo(1f, tween(480, easing = FastOutSlowInEasing))
         }
         launch {
             heroScale.animateTo(
@@ -137,57 +136,37 @@ fun KewalWelcomeScreen(
             )
         }
         launch {
-            titleOffsetY.animateTo(0f, tween(550, delayMillis = 120, easing = FastOutSlowInEasing))
+            titleOffsetY.animateTo(0f, tween(500, delayMillis = 100, easing = FastOutSlowInEasing))
         }
         launch {
-            contentAlpha.animateTo(1f, tween(600, delayMillis = 160, easing = FastOutSlowInEasing))
+            contentAlpha.animateTo(1f, tween(560, delayMillis = 140, easing = FastOutSlowInEasing))
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "kewal_ambient")
+    val infiniteTransition = rememberInfiniteTransition(label = "finzo_ambient")
     val glowPulse by infiniteTransition.animateFloat(
-        initialValue = 0.85f,
+        initialValue = 0.90f,
         targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "gold_glow_pulse"
+        animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "finzo_glow_pulse"
     )
     val particleAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.80f,
+        initialValue = 0.30f,
+        targetValue = 0.85f,
         animationSpec = infiniteRepeatable(tween(1800), RepeatMode.Reverse),
-        label = "particle_shimmer"
+        label = "finzo_particle_alpha"
     )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KewalBlack)
-            .testTag("kewal_welcome_screen")
+            .background(FinzoCreamBg)
+            .testTag("finzo_welcome_screen")
     ) {
-        // Section 8: Luxury Black + Golden Ribbons + Particles + Subtle Academic Watermarks
-        KewalLuxuryBackground(
+        // Radiant Yellow-Based Background Canvas + Academic Watermarks
+        FinzoYellowBackground(
             glowPulse = glowPulse,
             particleAlpha = particleAlpha
-        )
-
-        // Subtle golden frame inner border
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(6.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            KewalGoldBright.copy(alpha = 0.45f),
-                            KewalGold.copy(alpha = 0.14f),
-                            KewalGoldDeep.copy(alpha = 0.40f)
-                        )
-                    ),
-                    shape = RoundedCornerShape(26.dp)
-                )
         )
 
         Column(
@@ -200,7 +179,7 @@ fun KewalWelcomeScreen(
                 .align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // SECTION 1: TOP HEADER (Small KEWAL BOARD branding + Golden Outlined Skip ->)
+            // SECTION 1: TOP HEADER (Finzo Branding + Charcoal Outlined Skip ->)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -208,43 +187,38 @@ fun KewalWelcomeScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     Surface(
-                        shape = CircleShape,
-                        color = KewalBlack,
-                        border = BorderStroke(1.2.dp, KewalGold),
-                        modifier = Modifier.size(34.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        color = FinzoYellow,
+                        border = BorderStroke(1.5.dp, FinzoCharcoal),
+                        shadowElevation = 3.dp,
+                        modifier = Modifier.size(38.dp)
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.app_icon_kewal_board),
-                            contentDescription = "KEWAL BOARD Logo",
+                            painter = painterResource(id = R.drawable.app_icon_finzo),
+                            contentDescription = "Finzo Logo",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
                     Text(
-                        text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = KewalWhite, fontWeight = FontWeight.ExtraBold)) {
-                                append("KEWAL ")
-                            }
-                            withStyle(SpanStyle(color = KewalGold, fontWeight = FontWeight.ExtraBold)) {
-                                append("BOARD")
-                            }
-                        },
-                        fontSize = 14.sp,
-                        letterSpacing = 1.sp
+                        text = "FINZO",
+                        color = FinzoCharcoal,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.6.sp
                     )
                 }
 
-                // Golden Outlined Skip Button with Arrow Icon
                 val skipInteraction = remember { MutableInteractionSource() }
                 val skipPressed by skipInteraction.collectIsPressedAsState()
                 val skipScale by animateFloatAsState(if (skipPressed) 0.94f else 1f, label = "skip_scale")
                 Surface(
                     shape = CircleShape,
-                    color = KewalGold.copy(alpha = 0.08f),
-                    border = BorderStroke(1.2.dp, KewalGold),
+                    color = SurfaceWhite.copy(alpha = 0.88f),
+                    border = BorderStroke(1.4.dp, FinzoCharcoal),
                     modifier = Modifier
                         .scale(skipScale)
                         .height(48.dp)
@@ -264,118 +238,129 @@ fun KewalWelcomeScreen(
                     ) {
                         Text(
                             text = "Skip",
-                            color = KewalGoldBright,
+                            color = FinzoCharcoal,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = "Skip to Home",
-                            tint = KewalGoldBright,
+                            tint = FinzoCharcoal,
                             modifier = Modifier.size(16.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // SECTION 2: HERO SECTION (Teacher Sticker Left + Large KEWAL BOARD Logo Right with Golden Circular Glow)
+            // SECTION 2: HERO MEDALLION (Glowing Finzo Yellow Emblem + Floating Study Pills)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(182.dp)
+                    .height(176.dp)
                     .graphicsLayer {
                         alpha = heroAlpha.value
                         scaleX = heroScale.value
                         scaleY = heroScale.value
-                    }
+                    },
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    // Teacher Sticker on Left (original identity, white kurta, beard, hairstyle preserved)
-                    Box(
-                        modifier = Modifier
-                            .weight(0.95f)
-                            .fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(140.dp)
-                                .background(
-                                    Brush.radialGradient(
-                                        listOf(
-                                            KewalGold.copy(alpha = 0.24f),
-                                            Color.Transparent
-                                        )
-                                    ),
-                                    CircleShape
+                // Pulsing sunlit aura
+                Box(
+                    modifier = Modifier
+                        .size((168 * glowPulse).dp)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(
+                                    SurfaceWhite.copy(alpha = 0.85f),
+                                    FinzoYellowBright.copy(alpha = 0.45f),
+                                    Color.Transparent
                                 )
+                            ),
+                            CircleShape
                         )
-                        Image(
-                            painter = painterResource(id = R.drawable.kewal_teacher_sticker),
-                            contentDescription = "KEWAL BOARD Mentor",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(2.dp)
+                )
+
+                // Elevated Finzo Yellow Brand Medallion
+                Surface(
+                    shape = RoundedCornerShape(34.dp),
+                    color = FinzoYellow,
+                    border = BorderStroke(3.dp, FinzoCharcoal),
+                    shadowElevation = 12.dp,
+                    modifier = Modifier.size(128.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.app_icon_finzo),
+                        contentDescription = "Finzo Official Emblem",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Floating Left Micro-Badge
+                Surface(
+                    shape = CircleShape,
+                    color = FinzoCharcoal,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(x = 8.dp, y = (-16).dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            tint = FinzoYellow,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "AI Tutor",
+                            color = SurfaceWhite,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
+                }
 
-                    // Large KEWAL BOARD Logo on Right with Golden Circular Glow & 3D depth
-                    Box(
-                        modifier = Modifier
-                            .weight(1.05f)
-                            .fillMaxSize(),
-                        contentAlignment = Alignment.Center
+                // Floating Right Micro-Badge
+                Surface(
+                    shape = CircleShape,
+                    color = SurfaceWhite,
+                    border = BorderStroke(1.2.dp, FinzoCharcoal.copy(alpha = 0.22f)),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-6).dp, y = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        // Outer pulsing golden radial halo
-                        Box(
-                            modifier = Modifier
-                                .size((164 * glowPulse).dp)
-                                .background(
-                                    Brush.radialGradient(
-                                        listOf(
-                                            KewalGoldBright.copy(alpha = 0.42f),
-                                            KewalGold.copy(alpha = 0.20f),
-                                            Color.Transparent
-                                        )
-                                    ),
-                                    CircleShape
-                                )
+                        Icon(
+                            imageVector = Icons.Filled.PlayCircle,
+                            contentDescription = null,
+                            tint = FinzoAmberText,
+                            modifier = Modifier.size(14.dp)
                         )
-                        // Subtle circular golden rim behind the emblem
-                        Box(
-                            modifier = Modifier
-                                .size(144.dp)
-                                .clip(CircleShape)
-                                .background(KewalBlack.copy(alpha = 0.65f))
-                                .border(
-                                    width = 1.5.dp,
-                                    brush = Brush.linearGradient(listOf(KewalGoldBright, KewalGoldDeep, KewalGoldBright)),
-                                    shape = CircleShape
-                                )
-                        )
-                        Image(
-                            painter = painterResource(id = R.drawable.kewal_board_logo),
-                            contentDescription = "KEWAL BOARD Official Emblem",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(152.dp)
-                                .shadow(10.dp, RoundedCornerShape(18.dp), ambientColor = KewalGold, spotColor = KewalGold)
+                        Text(
+                            text = "Live & HD",
+                            color = FinzoCharcoal,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // SECTION 3: WELCOME TITLE ("Welcome to", "KEWAL BOARD", "Learn • Prepare • Excel")
+            // SECTION 3: WELCOME TITLE ("Welcome to FINZO", "Learn • Prepare • Excel")
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
@@ -387,38 +372,59 @@ fun KewalWelcomeScreen(
             ) {
                 Text(
                     text = "Welcome to",
-                    color = KewalWhite.copy(alpha = 0.86f),
+                    color = FinzoCharcoal.copy(alpha = 0.78f),
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 1.6.sp
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = buildAnnotatedString {
-                        withStyle(SpanStyle(color = KewalWhite, fontWeight = FontWeight.ExtraBold)) {
-                            append("KEWAL ")
-                        }
-                        withStyle(SpanStyle(color = KewalGold, fontWeight = FontWeight.ExtraBold)) {
-                            append("BOARD")
-                        }
-                    },
-                    fontSize = 31.sp,
-                    letterSpacing = 1.5.sp,
-                    textAlign = TextAlign.Center
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.4.sp
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Learn  •  Prepare  •  Excel",
-                    color = KewalGoldBright,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.8.sp
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "FIN",
+                        color = FinzoCharcoal,
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.sp
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = FinzoCharcoal,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.padding(start = 3.dp)
+                    ) {
+                        Text(
+                            text = "ZO",
+                            color = FinzoYellow,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 2.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = FinzoYellowSoft,
+                    border = BorderStroke(1.dp, FinzoYellowDeep.copy(alpha = 0.55f))
+                ) {
+                    Text(
+                        text = "Learn  •  Prepare  •  Excel",
+                        color = FinzoCharcoal,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.4.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // SECTION 4: 4 FEATURE CARDS (2x2 Black Glass + Golden Border Grid)
+            // SECTION 4: 4 FEATURE CARDS (2x2 Warm Sunlit Yellow-Bordered Cards)
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
@@ -429,13 +435,13 @@ fun KewalWelcomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    KewalFeatureGlassCard(
+                    FinzoFeatureCard(
                         icon = Icons.AutoMirrored.Filled.MenuBook,
                         title = "Free Study Material",
                         subtitle = "Quality Notes & PDFs",
                         modifier = Modifier.weight(1f)
                     )
-                    KewalFeatureGlassCard(
+                    FinzoFeatureCard(
                         icon = Icons.Filled.PlayCircle,
                         title = "Video Lectures",
                         subtitle = "Learn Anytime",
@@ -446,13 +452,13 @@ fun KewalWelcomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    KewalFeatureGlassCard(
+                    FinzoFeatureCard(
                         icon = Icons.Filled.Assignment,
                         title = "Test & Quiz",
                         subtitle = "Practice & Improve",
                         modifier = Modifier.weight(1f)
                     )
-                    KewalFeatureGlassCard(
+                    FinzoFeatureCard(
                         icon = Icons.AutoMirrored.Filled.TrendingUp,
                         title = "Track Progress",
                         subtitle = "Monitor Your Growth",
@@ -461,79 +467,101 @@ fun KewalWelcomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // SECTION 5: MOTIVATIONAL GOLDEN-WHITE BANNER
-            Box(
+            // SECTION 5: MOTIVATIONAL BANNER (High-Contrast Charcoal + Finzo Yellow)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = FinzoCharcoal,
+                border = BorderStroke(1.5.dp, FinzoYellow),
+                shadowElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .alpha(contentAlpha.value)
-                    .shadow(8.dp, RoundedCornerShape(16.dp), ambientColor = KewalGold, spotColor = KewalGold)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                KewalGoldBright,
-                                Color(0xFFFFF8E1),
-                                KewalGold
-                            )
-                        )
-                    )
-                    .border(1.2.dp, KewalWhite.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 14.dp, vertical = 11.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    FinzoCharcoal,
+                                    FinzoEspresso,
+                                    FinzoCharcoal
+                                )
+                            )
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1.1f)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
-                                .background(KewalBlack),
+                                .background(FinzoYellow),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.TrackChanges,
                                 contentDescription = "Target Mission",
-                                tint = KewalGoldBright,
-                                modifier = Modifier.size(20.dp)
+                                tint = FinzoCharcoal,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
-                        Text(
-                            text = "Your Success\nOur Mission",
-                            color = KewalBlack,
-                            fontSize = 13.sp,
-                            lineHeight = 16.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
+                        Column {
+                            Text(
+                                text = "Your Success",
+                                color = FinzoYellow,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                lineHeight = 16.sp
+                            )
+                            Text(
+                                text = "Our Mission",
+                                color = SurfaceWhite,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 16.sp
+                            )
+                        }
                     }
 
                     Box(
                         modifier = Modifier
                             .width(1.dp)
-                            .height(32.dp)
-                            .background(KewalBlack.copy(alpha = 0.22f))
+                            .height(34.dp)
+                            .background(FinzoYellow.copy(alpha = 0.45f))
                     )
 
-                    Text(
-                        text = "Dream Big...\nAchieve Bigger...",
-                        color = KewalBlack,
-                        fontSize = 12.5.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontStyle = FontStyle.Italic,
-                        textAlign = TextAlign.End,
+                    Column(
+                        horizontalAlignment = Alignment.End,
                         modifier = Modifier
                             .weight(1f)
                             .padding(start = 8.dp)
-                    )
+                    ) {
+                        Text(
+                            text = "Dream Big...",
+                            color = FinzoYellowBright,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontStyle = FontStyle.Italic,
+                            lineHeight = 16.sp
+                        )
+                        Text(
+                            text = "Achieve Bigger...",
+                            color = SurfaceWhite,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontStyle = FontStyle.Italic,
+                            lineHeight = 16.sp
+                        )
+                    }
                 }
             }
 
@@ -541,41 +569,46 @@ fun KewalWelcomeScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = ErrorRed.copy(alpha = 0.18f),
-                    border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.6f)),
+                    color = ErrorRed.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.55f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = errorMessage,
-                        color = KewalWhite,
-                        style = MaterialTheme.typography.labelMedium,
-                        textAlign = TextAlign.Center,
+                        color = FinzoCharcoal,
+                        style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // SECTION 6: MAIN CTA BUTTON ("Get Started ->" Golden Gradient Pill)
-            val ctaInteraction = remember { MutableInteractionSource() }
-            val ctaPressed by ctaInteraction.collectIsPressedAsState()
-            val ctaScale by animateFloatAsState(if (ctaPressed) 0.96f else 1f, label = "cta_scale")
+            // SECTION 6: MAIN CTA BUTTON (Vibrant Finzo Yellow Gradient Pill + Charcoal Bold Text)
+            val startInteraction = remember { MutableInteractionSource() }
+            val startPressed by startInteraction.collectIsPressedAsState()
+            val startScale by animateFloatAsState(if (startPressed) 0.96f else 1f, label = "start_scale")
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
-                    .scale(ctaScale)
-                    .shadow(14.dp, CircleShape, ambientColor = KewalGold, spotColor = KewalGoldBright)
+                    .height(56.dp)
+                    .scale(startScale)
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = CircleShape,
+                        ambientColor = FinzoYellowDeep,
+                        spotColor = FinzoYellowDeep
+                    )
                     .clip(CircleShape)
                     .background(
                         Brush.horizontalGradient(
-                            colors = listOf(KewalGoldBright, KewalGold, KewalGoldDeep)
+                            listOf(FinzoYellowBright, FinzoYellow, FinzoYellowDeep)
                         )
                     )
+                    .border(1.5.dp, FinzoCharcoal.copy(alpha = 0.22f), CircleShape)
                     .clickable(
-                        interactionSource = ctaInteraction,
+                        interactionSource = startInteraction,
                         indication = null,
                         enabled = !isBusy,
                         onClick = onGetStarted
@@ -585,8 +618,8 @@ fun KewalWelcomeScreen(
             ) {
                 if (isBusy) {
                     CircularProgressIndicator(
-                        color = KewalBlack,
-                        strokeWidth = 2.6.dp,
+                        color = FinzoCharcoal,
+                        strokeWidth = 2.5.dp,
                         modifier = Modifier.size(22.dp)
                     )
                 } else {
@@ -596,15 +629,15 @@ fun KewalWelcomeScreen(
                     ) {
                         Text(
                             text = "Get Started",
-                            color = KewalBlack,
-                            fontSize = 16.sp,
+                            color = FinzoCharcoal,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 0.6.sp
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = "Get Started",
-                            tint = KewalBlack,
+                            tint = FinzoCharcoal,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -613,26 +646,30 @@ fun KewalWelcomeScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // SECTION 7: OR DIVIDER + BLACK TRANSPARENT GOLDEN OUTLINED LOGIN BUTTON
+            // SECTION 7: OR DIVIDER + LOGIN BUTTON
             Row(
-                modifier = Modifier.fillMaxWidth(0.75f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 HorizontalDivider(
                     modifier = Modifier.weight(1f),
-                    color = KewalGold.copy(alpha = 0.30f)
+                    thickness = 1.dp,
+                    color = FinzoYellowOutline
                 )
                 Text(
                     text = "OR",
-                    color = KewalGoldBright.copy(alpha = 0.85f),
+                    color = FinzoAmberText,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.5.sp
+                    letterSpacing = 1.4.sp
                 )
                 HorizontalDivider(
                     modifier = Modifier.weight(1f),
-                    color = KewalGold.copy(alpha = 0.30f)
+                    thickness = 1.dp,
+                    color = FinzoYellowOutline
                 )
             }
 
@@ -645,13 +682,13 @@ fun KewalWelcomeScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .height(52.dp)
                     .scale(loginScale)
                     .clip(CircleShape)
-                    .background(KewalBlack.copy(alpha = 0.65f))
+                    .background(SurfaceWhite)
                     .border(
-                        width = 1.4.dp,
-                        brush = Brush.horizontalGradient(listOf(KewalGoldDeep, KewalGoldBright, KewalGoldDeep)),
+                        width = 1.6.dp,
+                        color = FinzoCharcoal,
                         shape = CircleShape
                     )
                     .clickable(
@@ -670,235 +707,225 @@ fun KewalWelcomeScreen(
                     Icon(
                         imageVector = Icons.Filled.Person,
                         contentDescription = "Login",
-                        tint = KewalGoldBright,
+                        tint = FinzoCharcoal,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = "Login",
-                        color = KewalWhite,
-                        fontSize = 15.sp,
+                        color = FinzoCharcoal,
+                        fontSize = 15.5.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
+                        letterSpacing = 0.5.sp
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 }
 
 @Composable
-private fun KewalFeatureGlassCard(
+private fun FinzoFeatureCard(
     icon: ImageVector,
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = SurfaceWhite,
+        border = BorderStroke(1.2.dp, FinzoYellowOutline),
+        shadowElevation = 3.dp,
         modifier = modifier
-            .shadow(6.dp, RoundedCornerShape(16.dp), ambientColor = KewalGold.copy(alpha = 0.45f), spotColor = KewalGold.copy(alpha = 0.35f))
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xE61A1A20),
-                        Color(0xD90B0B0E)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            SurfaceWhite,
+                            FinzoYellowCard.copy(alpha = 0.65f)
+                        )
                     )
                 )
-            )
-            .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        KewalGoldBright.copy(alpha = 0.72f),
-                        KewalGold.copy(alpha = 0.28f),
-                        KewalGoldDeep.copy(alpha = 0.65f)
-                    )
-                ),
-                shape = RoundedCornerShape(16.dp)
-            )
-            .padding(horizontal = 11.dp, vertical = 11.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(KewalGold.copy(alpha = 0.14f))
-                    .border(0.8.dp, KewalGold.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(FinzoYellow)
+                    .border(1.dp, FinzoCharcoal.copy(alpha = 0.14f), RoundedCornerShape(11.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
-                    tint = KewalGoldBright,
-                    modifier = Modifier.size(19.dp)
+                    tint = FinzoCharcoal,
+                    modifier = Modifier.size(20.dp)
                 )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = title,
-                    color = KewalWhite,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    color = KewalMutedText,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = title,
+                color = FinzoCharcoal,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = FinzoCharcoal.copy(alpha = 0.68f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 @Composable
-private fun KewalLuxuryBackground(
+private fun FinzoYellowBackground(
     glowPulse: Float,
     particleAlpha: Float
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        // Curved golden ribbons + glowing radial light + golden particles
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
 
-            // Soft golden radial ambient lights
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(KewalGold.copy(alpha = 0.18f), Color.Transparent),
-                    center = Offset(w * 0.74f, h * 0.22f),
-                    radius = w * 0.62f * glowPulse
-                ),
-                radius = w * 0.62f * glowPulse,
-                center = Offset(w * 0.74f, h * 0.22f)
+            // Top radiant Finzo Yellow curved hero backdrop
+            val heroWave = Path().apply {
+                moveTo(0f, 0f)
+                lineTo(w, 0f)
+                lineTo(w, h * 0.34f)
+                cubicTo(w * 0.72f, h * 0.44f, w * 0.28f, h * 0.28f, 0f, h * 0.38f)
+                close()
+            }
+            drawPath(
+                path = heroWave,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        FinzoYellow,
+                        FinzoYellowBright,
+                        FinzoYellowSoft
+                    ),
+                    startY = 0f,
+                    endY = h * 0.44f
+                )
             )
+
+            // Soft sunlit orb top-center
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(KewalGoldDeep.copy(alpha = 0.12f), Color.Transparent),
-                    center = Offset(w * 0.18f, h * 0.78f),
+                    colors = listOf(SurfaceWhite.copy(alpha = 0.42f), Color.Transparent),
+                    center = Offset(w * 0.50f, h * 0.16f),
+                    radius = w * 0.52f * glowPulse
+                ),
+                radius = w * 0.52f * glowPulse,
+                center = Offset(w * 0.50f, h * 0.16f)
+            )
+
+            // Bottom subtle golden glow
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(FinzoYellow.copy(alpha = 0.20f), Color.Transparent),
+                    center = Offset(w * 0.85f, h * 0.90f),
                     radius = w * 0.55f
                 ),
                 radius = w * 0.55f,
-                center = Offset(w * 0.18f, h * 0.78f)
+                center = Offset(w * 0.85f, h * 0.90f)
             )
 
-            // Elegant curved golden ribbon 1 (upper sweep)
-            val ribbon1 = Path().apply {
-                moveTo(-w * 0.1f, h * 0.16f)
-                cubicTo(w * 0.28f, h * 0.04f, w * 0.66f, h * 0.30f, w * 1.1f, h * 0.14f)
+            // Elegant sweeping golden ribbon accents
+            val ribbonTop = Path().apply {
+                moveTo(-w * 0.05f, h * 0.36f)
+                cubicTo(w * 0.30f, h * 0.26f, w * 0.72f, h * 0.45f, w * 1.05f, h * 0.33f)
             }
             drawPath(
-                path = ribbon1,
+                path = ribbonTop,
                 brush = Brush.horizontalGradient(
-                    listOf(Color.Transparent, KewalGoldBright.copy(alpha = 0.35f), KewalGold.copy(alpha = 0.18f), Color.Transparent)
+                    listOf(Color.Transparent, FinzoYellowDeep.copy(alpha = 0.55f), FinzoCharcoal.copy(alpha = 0.16f), Color.Transparent)
                 ),
-                style = Stroke(width = 2.4f, cap = StrokeCap.Round)
+                style = Stroke(width = 3f, cap = StrokeCap.Round)
             )
 
-            // Elegant curved golden ribbon 2 (lower sweep)
-            val ribbon2 = Path().apply {
-                moveTo(-w * 0.1f, h * 0.72f)
-                cubicTo(w * 0.35f, h * 0.84f, w * 0.70f, h * 0.62f, w * 1.1f, h * 0.76f)
-            }
-            drawPath(
-                path = ribbon2,
-                brush = Brush.horizontalGradient(
-                    listOf(Color.Transparent, KewalGold.copy(alpha = 0.26f), KewalGoldBright.copy(alpha = 0.32f), Color.Transparent)
-                ),
-                style = Stroke(width = 2f, cap = StrokeCap.Round)
-            )
-
-            // Subtle golden particles
+            // Subtle sunlit sparkle particles
             val particles = listOf(
-                Triple(0.12f, 0.11f, 3.5f),
-                Triple(0.86f, 0.09f, 4.2f),
-                Triple(0.48f, 0.14f, 2.8f),
-                Triple(0.92f, 0.32f, 3.6f),
-                Triple(0.08f, 0.39f, 3.0f),
-                Triple(0.24f, 0.64f, 2.6f),
-                Triple(0.88f, 0.68f, 3.8f),
-                Triple(0.14f, 0.88f, 3.4f),
-                Triple(0.82f, 0.91f, 3.0f)
+                Triple(0.14f, 0.12f, 4.5f),
+                Triple(0.86f, 0.10f, 5.5f),
+                Triple(0.24f, 0.26f, 3.5f),
+                Triple(0.78f, 0.25f, 4.5f),
+                Triple(0.10f, 0.56f, 4f),
+                Triple(0.90f, 0.62f, 4.5f),
+                Triple(0.20f, 0.86f, 4f),
+                Triple(0.82f, 0.84f, 3.5f)
             )
-            particles.forEachIndexed { index, (px, py, radius) ->
-                val a = if (index % 2 == 0) particleAlpha else (1.05f - particleAlpha).coerceIn(0.2f, 0.75f)
+            particles.forEachIndexed { idx, (px, py, r) ->
+                val a = if (idx % 2 == 0) particleAlpha else (1f - particleAlpha).coerceIn(0.2f, 0.85f)
                 drawCircle(
-                    color = KewalGoldBright.copy(alpha = a * 0.7f),
-                    radius = radius,
+                    color = if (py < 0.36f) SurfaceWhite.copy(alpha = a * 0.75f) else FinzoYellowDeep.copy(alpha = a * 0.45f),
+                    radius = r,
                     center = Offset(w * px, h * py)
                 )
             }
         }
 
-        // Subtle Academic Watermark Illustrations (Books, Cap, Trophy, Bulb, Pencil, Sparkle)
+        // Subtle Academic Background Watermarks
         Icon(
             imageVector = Icons.Filled.School,
             contentDescription = null,
-            tint = KewalGold.copy(alpha = 0.07f),
+            tint = FinzoCharcoal.copy(alpha = 0.06f),
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .offset(x = 14.dp, y = 76.dp)
-                .size(56.dp)
+                .offset(x = 12.dp, y = 76.dp)
+                .size(54.dp)
         )
         Icon(
             imageVector = Icons.Filled.EmojiEvents,
             contentDescription = null,
-            tint = KewalGold.copy(alpha = 0.07f),
+            tint = FinzoCharcoal.copy(alpha = 0.06f),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .offset(x = (-18).dp, y = 220.dp)
+                .offset(x = (-14).dp, y = 84.dp)
                 .size(50.dp)
         )
         Icon(
             imageVector = Icons.Filled.Lightbulb,
             contentDescription = null,
-            tint = KewalGold.copy(alpha = 0.06f),
+            tint = FinzoYellowDeep.copy(alpha = 0.09f),
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .offset(x = 12.dp, y = 40.dp)
+                .offset(x = (-8).dp, y = 40.dp)
                 .size(48.dp)
-        )
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.MenuBook,
-            contentDescription = null,
-            tint = KewalGold.copy(alpha = 0.06f),
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .offset(x = (-14).dp, y = 130.dp)
-                .size(54.dp)
         )
         Icon(
             imageVector = Icons.Filled.Edit,
             contentDescription = null,
-            tint = KewalGold.copy(alpha = 0.06f),
+            tint = FinzoYellowDeep.copy(alpha = 0.09f),
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .offset(x = 20.dp, y = (-120).dp)
-                .size(42.dp)
+                .align(Alignment.CenterEnd)
+                .offset(x = 6.dp, y = 70.dp)
+                .size(46.dp)
         )
         Icon(
-            imageVector = Icons.Filled.AutoAwesome,
+            imageVector = Icons.AutoMirrored.Filled.MenuBook,
             contentDescription = null,
-            tint = KewalGold.copy(alpha = 0.07f),
+            tint = FinzoYellowDeep.copy(alpha = 0.08f),
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = (-22).dp, y = (-100).dp)
-                .size(44.dp)
+                .align(Alignment.BottomStart)
+                .offset(x = 10.dp, y = (-100).dp)
+                .size(52.dp)
         )
     }
 }
 
 /**
- * Dedicated KEWAL BOARD Login Screen reached via the "Login" button on KewalWelcomeScreen.
+ * Dedicated Finzo Login Screen reached via the "Login" button on KewalWelcomeScreen.
  */
 @Composable
 fun KewalLoginScreen(
@@ -912,24 +939,25 @@ fun KewalLoginScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+
     var isSigningIn by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KewalBlack)
-            .testTag("kewal_login_screen")
+            .background(FinzoCreamBg)
+            .testTag("finzo_login_screen")
     ) {
-        KewalLuxuryBackground(glowPulse = 0.96f, particleAlpha = 0.55f)
+        FinzoYellowBackground(glowPulse = 0.96f, particleAlpha = 0.55f)
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 16.dp)
-                .widthIn(max = 520.dp)
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .widthIn(max = 500.dp)
                 .align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -939,98 +967,126 @@ fun KewalLoginScreen(
             ) {
                 IconButton(
                     onClick = onBackToWelcome,
-                    modifier = Modifier.testTag("login_back_welcome_button")
+                    modifier = Modifier.testTag("login_back_to_welcome")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back to Welcome",
-                        tint = KewalGoldBright
+                        tint = FinzoCharcoal
                     )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Student & Faculty Login",
-                    color = KewalWhite,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            Box(
-                modifier = Modifier.size(160.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(156.dp)
-                        .background(
-                            Brush.radialGradient(listOf(KewalGold.copy(alpha = 0.36f), Color.Transparent)),
-                            CircleShape
-                        )
-                )
-                Image(
-                    painter = painterResource(id = R.drawable.kewal_board_logo),
-                    contentDescription = "KEWAL BOARD Logo",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(8.dp)
+                    text = "Back",
+                    color = FinzoCharcoal,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
                 )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            // Glowing Finzo Brand Emblem
+            Box(
+                modifier = Modifier.size(132.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(132.dp)
+                        .background(
+                            Brush.radialGradient(listOf(SurfaceWhite.copy(alpha = 0.85f), Color.Transparent)),
+                            CircleShape
+                        )
+                )
+                Surface(
+                    shape = RoundedCornerShape(30.dp),
+                    color = FinzoYellow,
+                    border = BorderStroke(2.5.dp, FinzoCharcoal),
+                    shadowElevation = 10.dp,
+                    modifier = Modifier.size(104.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.app_icon_finzo),
+                        contentDescription = "Finzo Logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = "FIN",
+                    color = FinzoCharcoal,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.6.sp
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = FinzoCharcoal,
+                    modifier = Modifier.padding(start = 2.dp)
+                ) {
+                    Text(
+                        text = "ZO",
+                        color = FinzoYellow,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.6.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = KewalWhite, fontWeight = FontWeight.ExtraBold)) {
-                        append("KEWAL ")
-                    }
-                    withStyle(SpanStyle(color = KewalGold, fontWeight = FontWeight.ExtraBold)) {
-                        append("BOARD")
-                    }
-                },
-                fontSize = 28.sp,
-                letterSpacing = 1.4.sp
-            )
-            Text(
-                text = "Sign in to sync your courses, test ranks & progress",
-                color = KewalMutedText,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 6.dp)
+                text = "Sign in to sync your courses, progress & cloud library",
+                color = FinzoCharcoal.copy(alpha = 0.72f),
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = KewalObsidian.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, KewalGold.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(24.dp),
+                color = SurfaceWhite,
+                border = BorderStroke(1.4.dp, FinzoYellowOutline),
+                shadowElevation = 6.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (isAlreadySignedIn && !signedInEmail.isNullOrBlank()) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = KewalGold.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, KewalGold.copy(alpha = 0.35f)),
+                            shape = RoundedCornerShape(14.dp),
+                            color = FinzoYellowCard,
+                            border = BorderStroke(1.dp, FinzoYellowDeep.copy(alpha = 0.45f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Text(
-                                    text = "Currently Signed In",
-                                    color = KewalGoldBright,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = "Signed In Account",
+                                    color = FinzoAmberText,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = signedInEmail,
-                                    color = KewalWhite,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = FinzoCharcoal,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -1041,14 +1097,15 @@ fun KewalLoginScreen(
                                 .fillMaxWidth()
                                 .height(52.dp)
                                 .clip(CircleShape)
-                                .background(Brush.horizontalGradient(listOf(KewalGoldBright, KewalGold, KewalGoldDeep)))
+                                .background(Brush.horizontalGradient(listOf(FinzoYellowBright, FinzoYellow, FinzoYellowDeep)))
+                                .border(1.2.dp, FinzoCharcoal.copy(alpha = 0.2f), CircleShape)
                                 .clickable(onClick = onContinueToHome)
                                 .testTag("login_continue_home_button"),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Continue to Home →",
-                                color = KewalBlack,
+                                text = "Continue to Home",
+                                color = FinzoCharcoal,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 15.sp
                             )
@@ -1060,17 +1117,17 @@ fun KewalLoginScreen(
                                     .fillMaxWidth()
                                     .height(48.dp)
                                     .clip(CircleShape)
-                                    .border(1.2.dp, KewalGold, CircleShape)
+                                    .background(FinzoCharcoal)
                                     .clickable(onClick = onOpenAdminLogin)
-                                    .testTag("login_admin_access_button"),
+                                    .testTag("login_admin_panel_button"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = KewalGoldBright, modifier = Modifier.size(18.dp))
-                                    Text("Admin / Co-Admin Panel Login", color = KewalWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = FinzoYellow, modifier = Modifier.size(18.dp))
+                                    Text("Admin / Co-Admin Panel Login", color = SurfaceWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 }
                             }
                         }
@@ -1079,12 +1136,13 @@ fun KewalLoginScreen(
                     if (!errorMessage.isNullOrBlank()) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = ErrorRed.copy(alpha = 0.18f),
+                            color = ErrorRed.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.45f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = errorMessage!!,
-                                color = KewalWhite,
+                                color = FinzoCharcoal,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(12.dp)
                             )
@@ -1098,21 +1156,15 @@ fun KewalLoginScreen(
                             .clip(CircleShape)
                             .background(
                                 brush = if (isAlreadySignedIn) {
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            KewalBlack.copy(alpha = 0.7f),
-                                            KewalBlack.copy(alpha = 0.7f)
-                                        )
-                                    )
+                                    Brush.horizontalGradient(listOf(SurfaceWhite, FinzoYellowCard))
                                 } else {
-                                    Brush.horizontalGradient(
-                                        listOf(KewalGoldBright, KewalGold, KewalGoldDeep)
-                                    )
+                                    Brush.horizontalGradient(listOf(FinzoYellowBright, FinzoYellow, FinzoYellowDeep))
                                 }
                             )
-                            .then(
-                                if (isAlreadySignedIn) Modifier.border(1.2.dp, KewalGold.copy(alpha = 0.6f), CircleShape)
-                                else Modifier
+                            .border(
+                                width = 1.4.dp,
+                                color = if (isAlreadySignedIn) FinzoCharcoal else FinzoCharcoal.copy(alpha = 0.22f),
+                                shape = CircleShape
                             )
                             .clickable(enabled = !isSigningIn) {
                                 errorMessage = null
@@ -1134,12 +1186,12 @@ fun KewalLoginScreen(
                                     }
                                 )
                             }
-                            .testTag("kewal_google_sign_in_button"),
+                            .testTag("finzo_google_sign_in_button"),
                         contentAlignment = Alignment.Center
                     ) {
                         if (isSigningIn) {
                             CircularProgressIndicator(
-                                color = if (isAlreadySignedIn) KewalGold else KewalBlack,
+                                color = FinzoCharcoal,
                                 strokeWidth = 2.5.dp,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -1151,12 +1203,12 @@ fun KewalLoginScreen(
                                 Icon(
                                     imageVector = Icons.Filled.VerifiedUser,
                                     contentDescription = null,
-                                    tint = if (isAlreadySignedIn) KewalGoldBright else KewalBlack,
+                                    tint = FinzoCharcoal,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
                                     text = if (isAlreadySignedIn) "Switch Google Account" else "Continue with Google",
-                                    color = if (isAlreadySignedIn) KewalWhite else KewalBlack,
+                                    color = FinzoCharcoal,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
@@ -1165,9 +1217,9 @@ fun KewalLoginScreen(
                     }
 
                     Text(
-                        text = "Protected by Firebase Authentication & Cloud Sync",
-                        color = KewalMutedText,
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "Secured with Google Sign-In & Cloud Sync",
+                        color = FinzoCharcoal.copy(alpha = 0.62f),
+                        fontSize = 11.5.sp,
                         textAlign = TextAlign.Center
                     )
                 }

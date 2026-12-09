@@ -111,9 +111,11 @@ import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.ErrorRed
-import com.example.ui.theme.KewalBlack
-import com.example.ui.theme.KewalGold
-import com.example.ui.theme.KewalGoldDeep
+import com.example.ui.theme.FinzoAmberText
+import com.example.ui.theme.FinzoCharcoal
+import com.example.ui.theme.FinzoYellow
+import com.example.ui.theme.FinzoYellowBright
+import com.example.ui.theme.FinzoYellowDeep
 import com.example.ui.theme.NavyDark
 import com.example.ui.theme.NavyLight
 import com.example.ui.theme.NavyPrimary
@@ -203,8 +205,8 @@ fun HomeDashboardScreen(
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
-                shadowElevation = 2.dp,
+                border = BorderStroke(1.2.dp, FinzoYellow.copy(alpha = 0.55f)),
+                shadowElevation = 3.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -213,9 +215,9 @@ fun HomeDashboardScreen(
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
-                                    NavyPrimary.copy(alpha = 0.06f),
-                                    Color.Transparent,
-                                    ElectricCyan.copy(alpha = 0.05f)
+                                    FinzoYellow.copy(alpha = 0.24f),
+                                    FinzoYellowBright.copy(alpha = 0.08f),
+                                    FinzoYellow.copy(alpha = 0.14f)
                                 )
                             )
                         )
@@ -223,7 +225,7 @@ fun HomeDashboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Top Textbook Icon & "TEXTBOOK" Brand Wordmark — 5 taps opens Admin Login / Panel
+                    // Top Finzo Icon & "FINZO" Brand Wordmark — 5 taps opens Admin Login / Panel
                     val handleSecretAdminTap = {
                         val now = System.currentTimeMillis()
                         adminTapCount = if (now - lastTapTimeMs <= 2500L) adminTapCount + 1 else 1
@@ -251,13 +253,13 @@ fun HomeDashboardScreen(
                                 .size(48.dp)
                                 .clip(RoundedCornerShape(15.dp)),
                             shape = RoundedCornerShape(15.dp),
-                            border = BorderStroke(1.5.dp, KewalGold.copy(alpha = 0.85f)),
+                            border = BorderStroke(1.5.dp, FinzoCharcoal.copy(alpha = 0.18f)),
                             shadowElevation = 4.dp,
-                            color = KewalBlack
+                            color = FinzoYellow
                         ) {
                             Image(
-                                painter = painterResource(id = R.drawable.app_icon_kewal_board),
-                                contentDescription = "KEWAL BOARD Logo",
+                                painter = painterResource(id = R.drawable.app_icon_finzo),
+                                contentDescription = "Finzo Logo",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -266,10 +268,10 @@ fun HomeDashboardScreen(
                             Text(
                                 text = buildAnnotatedString {
                                     withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.ExtraBold)) {
-                                        append("KEWAL ")
+                                        append("FIN")
                                     }
-                                    withStyle(SpanStyle(color = KewalGoldDeep, fontWeight = FontWeight.ExtraBold)) {
-                                        append("BOARD")
+                                    withStyle(SpanStyle(color = if (isDarkMode) FinzoYellow else FinzoAmberText, fontWeight = FontWeight.ExtraBold)) {
+                                        append("ZO")
                                     }
                                 },
                                 style = MaterialTheme.typography.titleMedium,

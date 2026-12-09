@@ -8,6 +8,7 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -20,7 +21,7 @@ private val Context.themeDataStore by preferencesDataStore(name = "textbook_them
 
 object ThemePreferences {
     private val DARK_MODE_KEY = booleanPreferencesKey("dark_mode_enabled")
-    private val WELCOME_SEEN_KEY = booleanPreferencesKey("kewal_welcome_seen_v1")
+    private val WELCOME_SEEN_KEY = booleanPreferencesKey("finzo_welcome_seen_v1")
     private val APP_LANGUAGE_KEY = stringPreferencesKey("app_language_code")
     private val CLOUDINARY_CLOUD_NAME_KEY = stringPreferencesKey("cloudinary_cloud_name")
     private val CLOUDINARY_UPLOAD_PRESET_KEY = stringPreferencesKey("cloudinary_upload_preset")
@@ -84,12 +85,12 @@ private val LightColorScheme = lightColorScheme(
     onPrimary = SurfaceWhite,
     primaryContainer = NavyContainer,
     onPrimaryContainer = OnNavyContainer,
-    secondary = EmeraldSecondary,
-    onSecondary = SurfaceWhite,
-    secondaryContainer = EmeraldContainer,
-    onSecondaryContainer = OnEmeraldContainer,
-    tertiary = AmberAccent,
-    onTertiary = SurfaceWhite,
+    secondary = FinzoYellowDeep,
+    onSecondary = FinzoCharcoal,
+    secondaryContainer = FinzoYellowSoft,
+    onSecondaryContainer = FinzoCharcoal,
+    tertiary = FinzoYellow,
+    onTertiary = FinzoCharcoal,
     tertiaryContainer = AmberContainer,
     onTertiaryContainer = OnAmberContainer,
     background = WarmWhiteBg,
@@ -107,11 +108,11 @@ private val LightColorScheme = lightColorScheme(
 private val DarkColorScheme = darkColorScheme(
     primary = DarkPrimary,
     onPrimary = DarkOnPrimary,
-    primaryContainer = NavyPrimary,
-    onPrimaryContainer = DarkTextPrimary,
+    primaryContainer = Color(0xFF4A3700),
+    onPrimaryContainer = Color(0xFFFFEC99),
     secondary = DarkSecondary,
     onSecondary = DarkOnSecondary,
-    secondaryContainer = EmeraldDark,
+    secondaryContainer = Color(0xFF3D2E00),
     onSecondaryContainer = DarkTextPrimary,
     tertiary = DarkTertiary,
     onTertiary = OnAmberContainer,

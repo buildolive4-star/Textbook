@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "KEWAL BOARD"
+rootProject.name = "Finzo"
 
 include(":app")

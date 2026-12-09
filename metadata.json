@@ -1,6 +1,6 @@
 {
-  "name": "KEWAL BOARD",
-  "description": "KEWAL BOARD - Premium Digital Learning Platform. Learn, Prepare & Excel.",
+  "name": "Finzo",
+  "description": "Finzo - Smart Yellow-Themed Digital Learning Platform. Learn, Prepare & Excel.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
