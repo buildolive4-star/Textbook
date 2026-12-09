@@ -2,38 +2,114 @@ package com.example.data.repository
 
 import android.util.Log
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
 
 private const val TAG = "AiTeacherRepository"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
 
 class AiTeacherRepository {
 
-    // Lazily initialized so Firebase.ai is only evaluated after App Check is wired in MainActivity.onCreate()
-    private val model by lazy {
+    private val tutorSystemInstruction by lazy {
+        content {
+            text(
+                """
+                You are "Finzo AI Teacher", an encouraging, accurate, school-level academic tutor for Indian board students (CBSE, ICSE, State Boards, Classes 1–12).
+                Guidelines:
+                - Keep explanations age-appropriate, clear, and well-structured with short headings or numbered steps.
+                - For Mathematics, show every step clearly and verify the final answer.
+                - For Science and Social Science, include a relatable everyday example when helpful.
+                - When a textbook paragraph is provided, ground your explanation strictly in that paragraph and clearly note if something goes beyond the given excerpt.
+                - If an answer is uncertain or depends on a specific board edition, say so honestly instead of guessing.
+                - Respond strictly in the requested language (English, Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Urdu, Assamese, Sanskrit, or Maithili) using its authentic native script and clear, school-friendly wording.
+                - When explaining formulas or technical terms in an Indian regional language, keep standard mathematical symbols and optionally include the common English exam term in parentheses so board students can score well.
+                """.trimIndent()
+            )
+        }
+    }
+
+    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.8-flash",
-            systemInstruction = content {
-                text(
-                    """
-                    You are "Textbook AI Teacher", an encouraging, accurate, school-level academic tutor for Indian board students (CBSE, ICSE, State Boards, Classes 1–12).
-                    Guidelines:
-                    - Keep explanations age-appropriate, clear, and well-structured with short headings or numbered steps.
-                    - For Mathematics, show every step clearly and verify the final answer.
-                    - For Science and Social Science, include a relatable everyday example when helpful.
-                    - When a textbook paragraph is provided, ground your explanation strictly in that paragraph and clearly note if something goes beyond the given excerpt.
-                    - If an answer is uncertain or depends on a specific board edition, say so honestly instead of guessing.
-                    - Respond strictly in the requested language (English, Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Urdu, Assamese, Sanskrit, or Maithili) using its authentic native script and clear, school-friendly wording.
-                    - When explaining formulas or technical terms in an Indian regional language, keep standard mathematical symbols and optionally include the common English exam term in parentheses so board students can score well.
-                    """.trimIndent()
-                )
-            }
+            modelName = modelName,
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
+            },
+            systemInstruction = tutorSystemInstruction
         )
+
+    // Lazily initialized so Firebase.ai is only evaluated after App Check is wired in MainActivity.onCreate()
+    private val primaryModel by lazy {
+        // gemini-4-hydrogen defaults to HIGH and rejects MINIMAL with HTTP 400; LOW minimizes latency safely.
+        createModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
+    }
+
+    private val fallbackModel by lazy {
+        createModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary model hit transient error; falling back", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
     }
 
     fun streamTutorResponse(
@@ -62,23 +138,24 @@ class AiTeacherRepository {
             appendLine(userPrompt.trim())
         }
 
-        val accumulated = StringBuilder()
         try {
-            withTimeout(60_000L) {
+            val finalText = runWithFallback { model ->
+                val accumulated = StringBuilder()
                 model.generateContentStream(fullPrompt).collect { chunk ->
-                    val piece = chunk.text.orEmpty()
-                    if (piece.isNotEmpty()) {
+                    val piece = chunk.text
+                    if (!piece.isNullOrEmpty()) {
                         accumulated.append(piece)
                         emit(accumulated.toString())
                     }
                 }
+                accumulated.toString()
             }
-            if (accumulated.isBlank()) {
+            if (finalText.isBlank()) {
                 throw IllegalStateException("AI Teacher returned an empty response. Please try again.")
             }
         } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "AI Teacher streaming timed out", e)
-            throw IllegalStateException("AI Teacher took too long to respond (60s timeout). Please retry.")
+            Log.e(TAG, "AI Teacher streaming timed out after fallback attempt", e)
+            throw IllegalStateException("AI Teacher took too long to respond. Please retry.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
