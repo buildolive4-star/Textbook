@@ -370,7 +370,9 @@ object PdfReportGenerator {
             color = Color.parseColor("#15803D")
         })
 
-        canvas.drawText("Thank you for learning with Finzo! This is a computer-generated receipt.", 32f, pageHeight - 40f, labelPaint)
+        canvas.drawText("Gmsisuccess • 2nd Floor, New Vohra House, Above Kajal Jewellers, Opp. Goregaon Rly Stn,", 32f, pageHeight - 72f, labelPaint)
+        canvas.drawText("Grampanchayat Road, Goregaon West, Mumbai 400104 • Tel: 9773464206 / 9321840722", 32f, pageHeight - 56f, labelPaint)
+        canvas.drawText("Thank you for learning with Finzo! This is a computer-generated receipt.", 32f, pageHeight - 34f, labelPaint)
 
         doc.finishPage(page)
 

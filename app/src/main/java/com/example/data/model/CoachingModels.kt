@@ -108,12 +108,16 @@ data class SocialFeedHighlight(
 
 object CoachingCatalog {
 
-    const val CENTER_NAME = "Finzo Coaching Center (GMSiSuccess Hub)"
-    const val CENTER_ADDRESS = "3rd Floor, Harmony Plaza, SV Road, Goregaon West, Mumbai, Maharashtra 400104"
-    const val CENTER_LAT = 19.1663
-    const val CENTER_LNG = 72.8526
-    const val SUPPORT_PHONE = "+919820123456"
-    const val SUPPORT_WHATSAPP = "919820123456"
+    const val CENTER_NAME = "Gmsisuccess"
+    const val CENTER_ADDRESS = "2nd Floor, New Vohra House, Above Kajal Jewellers, Opposite Goregaon Rly Station, Grampanchayat Road, Goregaon West, Mumbai 400104, Maharashtra, India"
+    const val CENTER_MAP_QUERY = "New Vohra House, Opposite Goregaon Railway Station, Grampanchayat Road, Goregaon West, Mumbai 400104"
+    const val CENTER_LAT = 19.1646
+    const val CENTER_LNG = 72.8490
+    const val SUPPORT_PHONE = "+919773464206"
+    const val SUPPORT_PHONE_DISPLAY = "9773464206"
+    const val SUPPORT_PHONE_ALT = "+919321840722"
+    const val SUPPORT_PHONE_ALT_DISPLAY = "9321840722"
+    const val SUPPORT_WHATSAPP = "919773464206"
     const val SUPPORT_EMAIL = "support@finzocoaching.in"
 
     const val FACEBOOK_URL = "https://www.facebook.com/"
@@ -549,7 +553,7 @@ object CoachingCatalog {
 
                 Practice this exact strategy in Finzo's CIA Part 1 & Part 2 Virtual Mock Tests and inspect your Time-per-Question report after every test!
             """.trimIndent(),
-            author = "Finzo CIA Faculty",
+            author = "Gmsisuccess CIA Faculty",
             readMinutes = 5,
             coverAccentHex = "#B37400",
             published = true
@@ -682,7 +686,7 @@ object CoachingCatalog {
         ),
         FaqItem(
             question = "How do I contact the coaching center or get directions?",
-            answer = "Open Connect & Map from Home or Profile. You can view our Goregaon West center on Google Maps, tap Get Directions for navigation, or tap Call / WhatsApp for instant counseling."
+            answer = "Open Connect & Map from Home or Profile. Visit Gmsisuccess at 2nd Floor, New Vohra House, Above Kajal Jewellers, Opposite Goregaon Rly Station, Grampanchayat Road, Goregaon West, Mumbai 400104, or call 9773464206 / 9321840722."
         ),
         FaqItem(
             question = "How can I change my account password or security settings?",

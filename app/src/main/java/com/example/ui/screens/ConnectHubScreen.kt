@@ -249,7 +249,7 @@ fun ConnectHubScreen(
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
                                         webViewClient = WebViewClient()
-                                        val mapUrl = "https://maps.google.com/maps?q=${CoachingCatalog.CENTER_LAT},${CoachingCatalog.CENTER_LNG}&z=15&output=embed"
+                                        val mapUrl = "https://maps.google.com/maps?q=${Uri.encode(CoachingCatalog.CENTER_MAP_QUERY)}&z=16&output=embed"
                                         loadUrl(mapUrl)
                                     }
                                 }
@@ -262,11 +262,31 @@ fun ConnectHubScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
-                        // Get Directions + Call + WhatsApp
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = FinzoYellow.copy(alpha = 0.14f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Filled.Call, contentDescription = null, tint = AmberAccent, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "Tel: ${CoachingCatalog.SUPPORT_PHONE_DISPLAY} / ${CoachingCatalog.SUPPORT_PHONE_ALT_DISPLAY}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+
+                        // Get Directions + Call (both numbers) + WhatsApp
                         Button(
                             onClick = {
                                 val geoUri = Uri.parse(
-                                    "geo:${CoachingCatalog.CENTER_LAT},${CoachingCatalog.CENTER_LNG}?q=${Uri.encode(CoachingCatalog.CENTER_NAME + ", Goregaon West, Mumbai")}"
+                                    "geo:${CoachingCatalog.CENTER_LAT},${CoachingCatalog.CENTER_LNG}?q=${Uri.encode(CoachingCatalog.CENTER_MAP_QUERY)}"
                                 )
                                 val mapIntent = Intent(Intent.ACTION_VIEW, geoUri)
                                 try {
@@ -274,7 +294,7 @@ fun ConnectHubScreen(
                                 } catch (_: Exception) {
                                     openExternalUrl(
                                         context,
-                                        "https://www.google.com/maps/search/?api=1&query=${CoachingCatalog.CENTER_LAT},${CoachingCatalog.CENTER_LNG}"
+                                        "https://www.google.com/maps/search/?api=1&query=${Uri.encode(CoachingCatalog.CENTER_MAP_QUERY)}"
                                     )
                                 }
                             },
@@ -303,23 +323,39 @@ fun ConnectHubScreen(
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.weight(1f).height(48.dp).testTag("call_center_button")
                             ) {
-                                Icon(Icons.Filled.Call, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Call Us", fontWeight = FontWeight.Bold)
+                                Icon(Icons.Filled.Call, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(CoachingCatalog.SUPPORT_PHONE_DISPLAY, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
-                            Button(
+                            OutlinedButton(
                                 onClick = {
-                                    val waText = Uri.encode("Hi Finzo Team, I have a query regarding CIA / Coaching batches.")
-                                    openExternalUrl(context, "https://wa.me/${CoachingCatalog.SUPPORT_WHATSAPP}?text=$waText")
+                                    val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${CoachingCatalog.SUPPORT_PHONE_ALT}"))
+                                    try {
+                                        context.startActivity(dialIntent)
+                                    } catch (_: Exception) {
+                                    }
                                 },
                                 shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A), contentColor = Color.White),
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("whatsapp_center_button")
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("call_center_alt_button")
                             ) {
-                                Icon(Icons.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("WhatsApp", fontWeight = FontWeight.Bold)
+                                Icon(Icons.Filled.Call, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(CoachingCatalog.SUPPORT_PHONE_ALT_DISPLAY, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
+                        }
+
+                        Button(
+                            onClick = {
+                                val waText = Uri.encode("Hi Gmsisuccess / Finzo Team, I have a query regarding CIA / Coaching batches.")
+                                openExternalUrl(context, "https://wa.me/${CoachingCatalog.SUPPORT_WHATSAPP}?text=$waText")
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A), contentColor = Color.White),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("whatsapp_center_button")
+                        ) {
+                            Icon(Icons.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("WhatsApp Gmsisuccess (${CoachingCatalog.SUPPORT_PHONE_DISPLAY})", fontWeight = FontWeight.Bold)
                         }
                     }
                 }

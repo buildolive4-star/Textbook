@@ -491,15 +491,15 @@ fun LegalAndInfoDialog(
             2. Fair Assessment: Virtual Exam timers and leaderboards are designed to simulate real CIA, CS, CMA, and Board exams.
             3. Subscriptions: Ad-free plans unlock uninterrupted mock exams, PDF reports, and AI Teacher doubt solving. Receipts are saved in Orders & Invoices.
         """.trimIndent()
-        ProfileInfoDialogType.ABOUT_US -> "About Finzo Coaching App" to """
+        ProfileInfoDialogType.ABOUT_US -> "About Finzo — Gmsisuccess" to """
             Finzo — Smart Coaching & Exam Preparation Platform
             Version: 2.0.0 (Build ${BuildConfig.VERSION_CODE})
             
-            Built for CIA Part 1, CIA Part 2, CMA, CS & Board Exam aspirants with:
-            • Timed Virtual Exams & Topic-Wise Evaluation Reports
-            • Downloadable PDF Score Reports & Certificates
-            • Embedded YouTube & Cloudinary HD Lectures
-            • Coaching Blog, AI Tutor & Goregaon West Learning Center Support
+            Gmsisuccess Center:
+            2nd Floor, New Vohra House, Above Kajal Jewellers, Opposite Goregaon Rly Station, Grampanchayat Road, Goregaon West, Mumbai 400104, Maharashtra, India
+            Tel: 9773464206 / 9321840722
+            
+            Built for CIA Part 1, CIA Part 2, CMA, CS & Board Exam aspirants with Timed Virtual Exams, Topic-Wise Evaluation Reports, PDF Certificates, Embedded YouTube Lectures, Coaching Blog & AI Tutor.
         """.trimIndent()
         ProfileInfoDialogType.UPDATE_CHECK -> "You're Up to Date! (v2.0.0)" to """
             Finzo v2.0.0 is the latest release installed on your device.
