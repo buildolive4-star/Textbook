@@ -19,18 +19,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
@@ -38,6 +43,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -49,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,6 +82,8 @@ import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.ErrorRed
+import com.example.ui.theme.FinzoCharcoal
+import com.example.ui.theme.FinzoYellow
 import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.subjectColor
 import com.example.util.ContentShareHelper
@@ -88,6 +97,8 @@ private sealed interface PracticeStage {
         val assessment: Assessment,
         val selectedIndices: Map<Int, Int>,
         val fillAnswers: Map<Int, String>,
+        val timeSpentPerQuestion: Map<Int, Int>,
+        val totalDurationSeconds: Int,
         val correctCount: Int,
         val incorrectCount: Int,
         val unattemptedCount: Int,
@@ -105,6 +116,7 @@ fun QuizAndExamScreen(
     attempts: List<QuizAttempt>,
     leaderboardEntries: List<LeaderboardEntry> = emptyList(),
     currentUserId: String = "",
+    studentName: String = "Finzo Scholar",
     isPaidUser: Boolean = false,
     onSelectAssessmentForLeaderboard: (String) -> Unit = {},
     onOpenSubscriptions: () -> Unit = {},
@@ -123,8 +135,12 @@ fun QuizAndExamScreen(
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     var stage by remember { mutableStateOf<PracticeStage>(PracticeStage.Hub) }
-    var hubTab by remember { mutableIntStateOf(0) } // 0 = Practice Quizzes, 1 = Online Exams
+    var hubTab by remember { mutableIntStateOf(0) } // 0 = Mock Exams (Virtual Exam), 1 = Chapter Quizzes
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("All") }
     var leaderboardSheetAssessment by remember { mutableStateOf<Assessment?>(null) }
+
+    val examFilterCategories = listOf("All", "CIA Part 1", "CIA Part 2", "Full Mock", "Chapter-wise", "Board")
 
     BackHandler(enabled = stage !is PracticeStage.Hub) {
         stage = PracticeStage.Hub
@@ -139,35 +155,83 @@ fun QuizAndExamScreen(
             ) {
                 Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                             Text(
                                 text = strings.quizExamCenter,
                                 style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Chapter MCQs, Daily Quizzes, and Timed Board Mock Exams",
+                                text = "CIA Part 1 & 2 Mock Tests, Virtual Exams & Instant Evaluation Reports",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search CIA, Full Mock, Chapter-wise...") },
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (searchQuery.isNotBlank()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("mock_test_search_input")
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(examFilterCategories) { cat ->
+                                FilterChip(
+                                    selected = selectedCategory == cat,
+                                    onClick = { selectedCategory = cat },
+                                    label = { Text(cat) }
+                                )
+                            }
                         }
                         TabRow(selectedTabIndex = hubTab) {
                             Tab(
                                 selected = hubTab == 0,
                                 onClick = { hubTab = 0 },
-                                text = { Text(strings.practiceQuizzes) }
+                                text = { Text(strings.onlineExams) }
                             )
                             Tab(
                                 selected = hubTab == 1,
                                 onClick = { hubTab = 1 },
-                                text = { Text(strings.onlineExams) }
+                                text = { Text(strings.practiceQuizzes) }
                             )
                         }
                     }
                 }
 
-                val targetMode = if (hubTab == 0) "QUIZ" else "EXAM"
-                val filtered = assessments.filter { it.mode == targetMode }
+                val targetMode = if (hubTab == 0) "EXAM" else "QUIZ"
+                val filtered = assessments.filter { item ->
+                    val modeMatches = item.mode == targetMode
+                    val queryMatches = searchQuery.isBlank() ||
+                        item.title.contains(searchQuery, ignoreCase = true) ||
+                        item.subject.contains(searchQuery, ignoreCase = true) ||
+                        item.category.contains(searchQuery, ignoreCase = true)
+                    val categoryMatches = when (selectedCategory) {
+                        "All" -> true
+                        "CIA Part 1" -> item.subject.contains("CIA Part 1", ignoreCase = true) || item.title.contains("Part 1", ignoreCase = true)
+                        "CIA Part 2" -> item.subject.contains("CIA Part 2", ignoreCase = true) || item.title.contains("Part 2", ignoreCase = true)
+                        "Full Mock" -> item.category.contains("Full Mock", ignoreCase = true) || item.category.contains("Mock", ignoreCase = true)
+                        "Chapter-wise" -> item.category.contains("Chapter", ignoreCase = true)
+                        "Board" -> !item.subject.contains("CIA", ignoreCase = true)
+                        else -> true
+                    }
+                    modeMatches && queryMatches && categoryMatches
+                }
 
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
@@ -385,7 +449,7 @@ fun QuizAndExamScreen(
             ActiveQuizRunner(
                 assessment = current.assessment,
                 onExit = { stage = PracticeStage.Hub },
-                onSubmit = { selectedMap, fillMap, elapsedSeconds ->
+                onSubmit = { selectedMap, fillMap, elapsedSeconds, timeSpentPerQuestion ->
                     val questions = current.assessment.questions
                     var correct = 0
                     var incorrect = 0
@@ -440,6 +504,8 @@ fun QuizAndExamScreen(
                         assessment = current.assessment,
                         selectedIndices = selectedMap,
                         fillAnswers = fillMap,
+                        timeSpentPerQuestion = timeSpentPerQuestion,
+                        totalDurationSeconds = elapsedSeconds,
                         correctCount = correct,
                         incorrectCount = incorrect,
                         unattemptedCount = unattempted,
@@ -453,61 +519,26 @@ fun QuizAndExamScreen(
         }
 
         is PracticeStage.Result -> {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                item {
-                    Card(
-                        shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = NavyPrimary)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = if (current.assessment.mode == "EXAM") "EXAMINATION REPORT" else "QUIZ COMPLETED",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AmberAccent,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "${current.scorePercent}%",
-                                style = MaterialTheme.typography.displayLarge,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "${current.obtainedMarks} / ${current.totalMarks} Marks • ${current.assessment.title}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.85f)
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly
-                            ) {
-                                ScoreStatCol("Correct", "${current.correctCount}", EmeraldSecondary)
-                                ScoreStatCol("Incorrect", "${current.incorrectCount}", ErrorRed)
-                                ScoreStatCol("Skipped", "${current.unattemptedCount}", AmberAccent)
-                            }
-                        }
-                    }
-                }
-
-                // Live Group Exam Ranking Leaderboard (Marks, Attempted Qs, Time Taken)
-                item {
-                    LaunchedEffect(current.assessment.id) {
-                        onSelectAssessmentForLeaderboard(current.assessment.id)
-                    }
+            LaunchedEffect(current.assessment.id) {
+                onSelectAssessmentForLeaderboard(current.assessment.id)
+            }
+            EvaluationReportView(
+                studentName = studentName,
+                assessment = current.assessment,
+                selectedIndices = current.selectedIndices,
+                fillAnswers = current.fillAnswers,
+                timeSpentPerQuestion = current.timeSpentPerQuestion,
+                totalDurationSeconds = current.totalDurationSeconds,
+                correctCount = current.correctCount,
+                incorrectCount = current.incorrectCount,
+                unattemptedCount = current.unattemptedCount,
+                obtainedMarks = current.obtainedMarks,
+                totalMarks = current.totalMarks,
+                scorePercent = current.scorePercent,
+                attempts = attempts,
+                leaderboardEntries = leaderboardEntries,
+                currentUserId = currentUserId,
+                leaderboardContent = {
                     GroupExamLeaderboardCard(
                         assessmentTitle = current.assessment.title,
                         totalQuestions = current.assessment.questions.size,
@@ -523,88 +554,9 @@ fun QuizAndExamScreen(
                             )
                         }
                     )
-                }
-
-                if (current.weakTopics.isNotEmpty()) {
-                    item {
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text("Topics to Revise", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    current.weakTopics.forEach { topic ->
-                                        Surface(shape = RoundedCornerShape(10.dp), color = AmberAccent.copy(alpha = 0.16f)) {
-                                            Text(
-                                                text = topic,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = AmberAccent,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    Text("Detailed Answer Key & Explanations", style = MaterialTheme.typography.titleLarge)
-                }
-
-                itemsIndexed(current.assessment.questions) { idx, q ->
-                    val isCorrect = if (q.type == "FILL_BLANK") {
-                        current.fillAnswers[idx]?.trim().equals(q.correctText.trim(), ignoreCase = true)
-                    } else {
-                        current.selectedIndices[idx] == q.correctIndex.toInt()
-                    }
-                    val correctDisplay = if (q.type == "FILL_BLANK") q.correctText else q.options.getOrNull(q.correctIndex.toInt()).orEmpty()
-
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "Q${idx + 1}. ${q.prompt}",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = if (isCorrect) "✓ Correct ($correctDisplay)" else "✗ Correct Answer: $correctDisplay",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isCorrect) EmeraldSecondary else ErrorRed,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Explanation: ${q.explanation}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                item {
-                    Button(
-                        onClick = { stage = PracticeStage.Hub },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Text("Back to Quiz & Exam Hub")
-                    }
-                }
-            }
+                },
+                onBackToHub = { stage = PracticeStage.Hub }
+            )
         }
     }
 
@@ -806,7 +758,7 @@ private fun GroupExamLeaderboardCard(
 private fun ActiveQuizRunner(
     assessment: Assessment,
     onExit: () -> Unit,
-    onSubmit: (Map<Int, Int>, Map<Int, String>, Int) -> Unit
+    onSubmit: (Map<Int, Int>, Map<Int, String>, Int, Map<Int, Int>) -> Unit
 ) {
     val totalSeconds = (assessment.durationMinutes.toInt().coerceAtLeast(1)) * 60
     var remainingSeconds by remember { mutableIntStateOf(totalSeconds) }
@@ -816,13 +768,20 @@ private fun ActiveQuizRunner(
     val selectedOptions = remember { mutableStateMapOf<Int, Int>() }
     val fillAnswers = remember { mutableStateMapOf<Int, String>() }
     val reviewFlags = remember { mutableStateMapOf<Int, Boolean>() }
+    val timeSpentPerQuestion = remember { mutableStateMapOf<Int, Int>() }
 
     LaunchedEffect(Unit) {
         while (remainingSeconds > 0) {
             delay(1000L)
             remainingSeconds--
+            timeSpentPerQuestion[currentIdx] = (timeSpentPerQuestion[currentIdx] ?: 0) + 1
         }
-        onSubmit(selectedOptions.toMap(), fillAnswers.toMap(), totalSeconds)
+        onSubmit(
+            selectedOptions.toMap(),
+            fillAnswers.toMap(),
+            totalSeconds,
+            timeSpentPerQuestion.toMap()
+        )
     }
 
     val questions = assessment.questions
@@ -830,13 +789,19 @@ private fun ActiveQuizRunner(
     val mins = remainingSeconds / 60
     val secs = remainingSeconds % 60
     val isMarked = reviewFlags[currentIdx] == true
+    val typeLabel = when (q.type) {
+        "TRUE_FALSE" -> "True / False"
+        "CASE_STUDY" -> "Case Study MCQ"
+        "FILL_BLANK" -> "Fill in the Blank"
+        else -> "MCQ"
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Header Bar with Countdown & Palette
         Row(
@@ -849,7 +814,7 @@ private fun ActiveQuizRunner(
             }
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (remainingSeconds < 60) ErrorRed.copy(alpha = 0.16f) else NavyPrimary.copy(alpha = 0.12f)
+                color = if (remainingSeconds < 60) ErrorRed.copy(alpha = 0.16f) else FinzoYellow.copy(alpha = 0.25f)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -859,14 +824,14 @@ private fun ActiveQuizRunner(
                     Icon(
                         Icons.Filled.Timer,
                         contentDescription = "Remaining Time",
-                        tint = if (remainingSeconds < 60) ErrorRed else NavyPrimary,
+                        tint = if (remainingSeconds < 60) ErrorRed else FinzoCharcoal,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = String.format("%02d:%02d", mins, secs),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (remainingSeconds < 60) ErrorRed else NavyPrimary
+                        color = if (remainingSeconds < 60) ErrorRed else FinzoCharcoal
                     )
                 }
             }
@@ -896,83 +861,129 @@ private fun ActiveQuizRunner(
             strokeCap = StrokeCap.Round
         )
 
-        Text(
-            text = "Question ${currentIdx + 1} of ${questions.size} • ${q.marks} Mark(s)" +
-                if (isMarked) " • Marked for Review" else "",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (isMarked) AmberAccent else MaterialTheme.colorScheme.primary
-        )
-
-        Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = q.prompt,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(18.dp)
+                text = "Q${currentIdx + 1}/${questions.size} • $typeLabel • ${q.marks} Mark(s)" +
+                    if (isMarked) " • Marked" else "",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isMarked) AmberAccent else MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
             )
+            TextButton(
+                onClick = {
+                    selectedOptions.remove(currentIdx)
+                    fillAnswers.remove(currentIdx)
+                }
+            ) {
+                Text("Clear", style = MaterialTheme.typography.labelMedium)
+            }
         }
 
-        if (q.type == "FILL_BLANK") {
-            OutlinedTextField(
-                value = fillAnswers[currentIdx].orEmpty(),
-                onValueChange = { fillAnswers[currentIdx] = it },
-                label = { Text("Type your answer") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                q.options.forEachIndexed { optIdx, optionText ->
-                    val chosen = selectedOptions[currentIdx] == optIdx
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(
-                                width = if (chosen) 2.dp else 1.dp,
-                                color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                            .clickable { selectedOptions[currentIdx] = optIdx }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (q.casePassage.isNotBlank()) {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = FinzoYellow.copy(alpha = 0.16f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(if (chosen) NavyPrimary else MaterialTheme.colorScheme.surfaceVariant),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = ('A' + optIdx).toString(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (chosen) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = FontWeight.Bold
+                        Text(
+                            text = "CASE STUDY SCENARIO",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = AmberAccent
+                        )
+                        Text(
+                            text = q.casePassage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Text(
+                    text = q.prompt,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(18.dp)
+                )
+            }
+
+            if (q.type == "FILL_BLANK") {
+                OutlinedTextField(
+                    value = fillAnswers[currentIdx].orEmpty(),
+                    onValueChange = { fillAnswers[currentIdx] = it },
+                    label = { Text("Type your answer") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    q.options.forEachIndexed { optIdx, optionText ->
+                        val chosen = selectedOptions[currentIdx] == optIdx
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    width = if (chosen) 2.dp else 1.dp,
+                                    color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                    shape = RoundedCornerShape(14.dp)
                                 )
-                            }
-                            Text(
-                                text = optionText,
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (chosen) {
-                                Icon(Icons.Filled.CheckCircle, contentDescription = "Selected", tint = NavyPrimary)
+                                .clickable { selectedOptions[currentIdx] = optIdx }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(if (chosen) NavyPrimary else MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = ('A' + optIdx).toString(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (chosen) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = optionText,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (chosen) {
+                                    Icon(Icons.Filled.CheckCircle, contentDescription = "Selected", tint = NavyPrimary)
+                                }
                             }
                         }
                     }
                 }
             }
         }
-
-        Spacer(modifier = Modifier.weight(1f))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1002,7 +1013,12 @@ private fun ActiveQuizRunner(
             } else {
                 Button(
                     onClick = {
-                        onSubmit(selectedOptions.toMap(), fillAnswers.toMap(), totalSeconds - remainingSeconds)
+                        onSubmit(
+                            selectedOptions.toMap(),
+                            fillAnswers.toMap(),
+                            (totalSeconds - remainingSeconds).coerceAtLeast(1),
+                            timeSpentPerQuestion.toMap()
+                        )
                     },
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
@@ -1011,7 +1027,7 @@ private fun ActiveQuizRunner(
                         .height(50.dp)
                         .testTag("submit_quiz_button")
                 ) {
-                    Text("Submit")
+                    Text("Submit Exam", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1025,7 +1041,12 @@ private fun ActiveQuizRunner(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text("Question Palette", style = MaterialTheme.typography.titleLarge)
+                Text("Question Palette", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PaletteLegendDot("Answered", EmeraldSecondary)
+                    PaletteLegendDot("Marked", AmberAccent)
+                    PaletteLegendDot("Unvisited", MaterialTheme.colorScheme.surfaceVariant)
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     questions.forEachIndexed { idx, question ->
                         val answered = if (question.type == "FILL_BLANK") {
@@ -1059,12 +1080,17 @@ private fun ActiveQuizRunner(
                 Button(
                     onClick = {
                         showPalette = false
-                        onSubmit(selectedOptions.toMap(), fillAnswers.toMap(), totalSeconds - remainingSeconds)
+                        onSubmit(
+                            selectedOptions.toMap(),
+                            fillAnswers.toMap(),
+                            (totalSeconds - remainingSeconds).coerceAtLeast(1),
+                            timeSpentPerQuestion.toMap()
+                        )
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("Submit Now")
+                    Text("Submit Exam Now", fontWeight = FontWeight.Bold)
                 }
                 Spacer(modifier = Modifier.height(12.dp))
             }
@@ -1073,9 +1099,9 @@ private fun ActiveQuizRunner(
 }
 
 @Composable
-private fun ScoreStatCol(label: String, value: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = value, style = MaterialTheme.typography.titleLarge, color = color, fontWeight = FontWeight.Bold)
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
+private fun PaletteLegendDot(label: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(color))
+        Text(label, style = MaterialTheme.typography.labelSmall)
     }
 }

@@ -79,7 +79,15 @@ import com.example.data.firebase.onGoogleSignInClicked
 import com.example.data.firebase.signOutUser
 import com.example.data.model.CurriculumCatalog
 import com.example.data.model.UiState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Article
+import androidx.compose.material.icons.outlined.Article
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import com.example.data.repository.AiTeacherRepository
+import com.example.data.repository.CoachingRepository
 import com.example.data.repository.TextbookRepository
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LanguagePickerSheet
@@ -87,7 +95,9 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AiTeacherScreen
+import com.example.ui.screens.BlogScreen
 import com.example.ui.screens.CoAdminLoginDialog
+import com.example.ui.screens.ConnectHubScreen
 import com.example.ui.screens.HomeDashboardScreen
 import com.example.ui.screens.KewalLoginScreen
 import com.example.ui.screens.KewalWelcomeScreen
@@ -105,7 +115,10 @@ import com.example.ui.theme.FinzoCharcoal
 import com.example.ui.theme.FinzoYellow
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.viewmodel.AiTeacherViewModel
+import com.example.ui.viewmodel.CoachingViewModel
 import com.example.ui.viewmodel.MainViewModel
+import com.example.util.OfflineStatusBanner
+import com.example.util.rememberIsOnline
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -117,6 +130,8 @@ private object Routes {
     const val LIBRARY = "library"
     const val AI_TEACHER = "ai_teacher"
     const val PRACTICE = "practice"
+    const val BLOG = "blog"
+    const val CONNECT = "connect"
     const val PROFILE = "profile"
     const val BOOK_DETAIL = "book_detail/{bookId}"
     const val READER = "reader/{bookId}/{chapterId}"
@@ -141,8 +156,8 @@ private data class NavDestination(
 private val topLevelRoutes = listOf(
     Routes.HOME,
     Routes.LIBRARY,
-    Routes.AI_TEACHER,
     Routes.PRACTICE,
+    Routes.BLOG,
     Routes.PROFILE
 )
 
@@ -383,6 +398,21 @@ private fun AuthenticatedTextbookShell(
         }
     )
 
+    val coachingViewModel: CoachingViewModel = viewModel(
+        key = "coaching_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(databaseId)
+                CoachingViewModel(
+                    repository = CoachingRepository(db),
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
+
     val profileState by mainViewModel.userProfileState.collectAsStateWithLifecycle()
     val textbooksState by mainViewModel.textbooksState.collectAsStateWithLifecycle()
     val activeChapters by mainViewModel.activeBookChapters.collectAsStateWithLifecycle()
@@ -404,6 +434,17 @@ private fun AuthenticatedTextbookShell(
     val activeSubjects by mainViewModel.activeSubjects.collectAsStateWithLifecycle()
     val activeCategories by mainViewModel.activeCategories.collectAsStateWithLifecycle()
     val statusBanner by mainViewModel.statusBanner.collectAsStateWithLifecycle()
+
+    val blogs by coachingViewModel.blogs.collectAsStateWithLifecycle()
+    val selectedBlogId by coachingViewModel.selectedBlogId.collectAsStateWithLifecycle()
+    val selectedBlogComments by coachingViewModel.selectedBlogComments.collectAsStateWithLifecycle()
+    val selectedBlogLikes by coachingViewModel.selectedBlogLikes.collectAsStateWithLifecycle()
+    val orders by coachingViewModel.orders.collectAsStateWithLifecycle()
+    val coachingNotice by coachingViewModel.actionNotice.collectAsStateWithLifecycle()
+
+    val isOnline by rememberIsOnline()
+    val notificationsEnabled by ThemePreferences.observeNotificationsEnabled(context.applicationContext)
+        .collectAsStateWithLifecycle(initialValue = true)
 
     val effectiveCoAdminSession = if (isCoAdminBlocked || isCoAdminAccountActive == false) {
         null
@@ -430,6 +471,13 @@ private fun AuthenticatedTextbookShell(
         }
     }
 
+    LaunchedEffect(coachingNotice) {
+        if (!coachingNotice.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(coachingNotice!!)
+            coachingViewModel.clearNotice()
+        }
+    }
+
     val profile = (profileState as? UiState.Success)?.data
     val isPaidUser = (profile?.planTier ?: "FREE") != "FREE"
     val textbooks = (textbooksState as? UiState.Success)?.data ?: CurriculumCatalog.starterTextbooks
@@ -438,13 +486,38 @@ private fun AuthenticatedTextbookShell(
     var isSavingOnboarding by remember { mutableStateOf(false) }
     var onboardingError by remember { mutableStateOf<String?>(null) }
 
-    // Show onboarding once when profile loads and onboardingDone == false (or when user explicitly tapped Get Started)
+    // Branded Finzo Yellow Splash Screen while loading profile
     if (profileState is UiState.Loading && !onboardingDismissedInSession) {
         Box(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(FinzoCharcoal),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator()
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.app_icon_finzo),
+                    contentDescription = "Finzo Logo",
+                    modifier = Modifier
+                        .size(88.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                )
+                Text(
+                    text = "FINZO",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = FinzoYellow
+                )
+                Text(
+                    text = "Loading your courses, tests & progress...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f)
+                )
+                CircularProgressIndicator(color = FinzoYellow)
+            }
         }
         return
     }
@@ -492,9 +565,9 @@ private fun AuthenticatedTextbookShell(
     val topLevelDestinations = remember(strings) {
         listOf(
             NavDestination(Routes.HOME, strings.navHome, Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-            NavDestination(Routes.LIBRARY, strings.navBooks, Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook, "nav_library"),
-            NavDestination(Routes.AI_TEACHER, strings.navAiTutor, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_ai"),
-            NavDestination(Routes.PRACTICE, strings.navPractice, Icons.Filled.Quiz, Icons.Outlined.Quiz, "nav_practice"),
+            NavDestination(Routes.LIBRARY, "Courses", Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook, "nav_library"),
+            NavDestination(Routes.PRACTICE, "Tests", Icons.Filled.Quiz, Icons.Outlined.Quiz, "nav_practice"),
+            NavDestination(Routes.BLOG, "Blog", Icons.Filled.Article, Icons.Outlined.Article, "nav_blog"),
             NavDestination(Routes.PROFILE, strings.navProfile, Icons.Filled.Person, Icons.Outlined.Person, "nav_profile")
         )
     }
@@ -629,126 +702,228 @@ private fun AuthenticatedTextbookShell(
                     }
                 }
             ) { innerPadding ->
-                NavHost(
-                    navController = navController,
-                    startDestination = Routes.HOME,
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    composable(Routes.HOME) {
-                        HomeDashboardScreen(
-                            profile = profile,
-                            textbooks = textbooks,
-                            liveClasses = liveClasses,
-                            studyMaterials = studyMaterials,
-                            readingProgressList = readingProgressList,
-                            quizAttempts = quizAttempts,
-                            announcements = announcements,
-                            isDarkMode = isDarkMode,
-                            onOpenLanguagePicker = onOpenLanguagePicker,
-                            onToggleDarkMode = onToggleDarkMode,
-                            onSecretAdminTrigger = {
-                                if (hasAdminAccess) {
+                    OfflineStatusBanner(isOnline = isOnline)
+                    NavHost(
+                        navController = navController,
+                        startDestination = Routes.HOME,
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    ) {
+                        composable(Routes.HOME) {
+                            HomeDashboardScreen(
+                                profile = profile,
+                                textbooks = textbooks,
+                                liveClasses = liveClasses,
+                                studyMaterials = studyMaterials,
+                                readingProgressList = readingProgressList,
+                                quizAttempts = quizAttempts,
+                                announcements = if (notificationsEnabled) announcements else emptyList(),
+                                blogs = blogs,
+                                isDarkMode = isDarkMode,
+                                onOpenLanguagePicker = onOpenLanguagePicker,
+                                onToggleDarkMode = onToggleDarkMode,
+                                onSecretAdminTrigger = {
+                                    if (hasAdminAccess) {
+                                        navController.navigate(Routes.ADMIN_PANEL) {
+                                            launchSingleTop = true
+                                        }
+                                    } else {
+                                        showCoAdminLoginDialog = true
+                                    }
+                                },
+                                onOpenNotifications = { showNotificationsSheet = true },
+                                onOpenBook = { bookId ->
+                                    mainViewModel.selectBookForChapters(bookId)
+                                    navController.navigate(Routes.bookDetail(bookId))
+                                },
+                                onContinueReading = { bookId, chapterId ->
+                                    mainViewModel.selectBookForChapters(bookId)
+                                    navController.navigate(Routes.reader(bookId, chapterId))
+                                },
+                                onOpenLibrary = { navigateTopLevel(Routes.LIBRARY) },
+                                onOpenAiTeacher = { navController.navigate(Routes.AI_TEACHER) { launchSingleTop = true } },
+                                onOpenPractice = { navigateTopLevel(Routes.PRACTICE) },
+                                onOpenNotesAndVideos = { tab -> navController.navigate(Routes.notesVideos(tab)) },
+                                onOpenPlannerAndProgress = { navController.navigate(Routes.PLANNER_PROGRESS) },
+                                onOpenBlog = { blogId ->
+                                    coachingViewModel.selectBlog(blogId)
+                                    navigateTopLevel(Routes.BLOG)
+                                },
+                                onOpenConnectHub = { navController.navigate(Routes.CONNECT) { launchSingleTop = true } },
+                                onOpenSubscriptions = openSubscriptions
+                            )
+                        }
+
+                        composable(Routes.LIBRARY) {
+                            val savedCourseIds = remember(savedMaterials) {
+                                savedMaterials.filter { it.itemType == "COURSE" }.map { it.materialId }.toSet()
+                            }
+                            LibraryScreen(
+                                textbooks = textbooks,
+                                readingProgressList = readingProgressList,
+                                activeCategories = activeCategories,
+                                activeSubjects = activeSubjects,
+                                savedCourseIds = savedCourseIds,
+                                onToggleSaveCourse = { course ->
+                                    mainViewModel.toggleSavedMaterial(course.id, "COURSE", course.title, course.shortCode)
+                                },
+                                onOpenPractice = { navigateTopLevel(Routes.PRACTICE) },
+                                onOpenBook = { bookId ->
+                                    mainViewModel.selectBookForChapters(bookId)
+                                    navController.navigate(Routes.bookDetail(bookId))
+                                }
+                            )
+                        }
+
+                        composable(Routes.AI_TEACHER) {
+                            AiTeacherScreen(
+                                viewModel = aiViewModel,
+                                profile = profile,
+                                onOpenLanguagePicker = onOpenLanguagePicker
+                            )
+                        }
+
+                        composable(Routes.PRACTICE) {
+                            QuizAndExamScreen(
+                                assessments = assessments,
+                                attempts = quizAttempts,
+                                leaderboardEntries = activeLeaderboard,
+                                currentUserId = currentUserId,
+                                studentName = profile?.displayName ?: displayName,
+                                isPaidUser = isPaidUser,
+                                onSelectAssessmentForLeaderboard = { assessmentId ->
+                                    mainViewModel.selectAssessmentForLeaderboard(assessmentId)
+                                },
+                                onOpenSubscriptions = openSubscriptions,
+                                onRecordAttempt = { assessment, correct, incorrect, skipped, obtainedMarks, maxMarks, pct, secs, weak ->
+                                    mainViewModel.submitQuizAttempt(
+                                        assessment = assessment,
+                                        correctCount = correct,
+                                        incorrectCount = incorrect,
+                                        unattemptedCount = skipped,
+                                        obtainedMarks = obtainedMarks,
+                                        maxMarks = maxMarks,
+                                        scorePercent = pct,
+                                        durationSeconds = secs,
+                                        weakTopics = weak
+                                    )
+                                }
+                            )
+                        }
+
+                        composable(Routes.BLOG) {
+                            val savedBlogIds = remember(savedMaterials) {
+                                savedMaterials.filter { it.itemType == "BLOG" }.map { it.materialId }.toSet()
+                            }
+                            BlogScreen(
+                                blogs = blogs,
+                                selectedBlogId = selectedBlogId,
+                                comments = selectedBlogComments,
+                                likesPair = selectedBlogLikes,
+                                savedBlogIds = savedBlogIds,
+                                currentUserId = currentUserId,
+                                currentUserName = profile?.displayName ?: displayName,
+                                onSelectBlog = { id -> coachingViewModel.selectBlog(id) },
+                                onToggleLike = { id, liked -> coachingViewModel.toggleBlogLike(id, liked) },
+                                onAddComment = { id, name, text -> coachingViewModel.addBlogComment(id, name, text) },
+                                onDeleteComment = { id, cmtId -> coachingViewModel.deleteBlogComment(id, cmtId) },
+                                onToggleBookmark = { art ->
+                                    mainViewModel.toggleSavedMaterial(art.id, "BLOG", art.title, art.category)
+                                }
+                            )
+                        }
+
+                        composable(Routes.CONNECT) {
+                            ConnectHubScreen(
+                                studentName = profile?.displayName ?: displayName,
+                                onBack = { navController.popBackStack() },
+                                onSubmitSupport = { subj, msg, onDone ->
+                                    coachingViewModel.submitSupportOrFeedback(
+                                        userName = profile?.displayName ?: displayName,
+                                        category = "SUPPORT",
+                                        rating = 5,
+                                        subject = subj,
+                                        message = msg,
+                                        onComplete = onDone
+                                    )
+                                }
+                            )
+                        }
+
+                        composable(Routes.PROFILE) {
+                            ProfileAndManagementScreen(
+                                profile = profile,
+                                personalNotes = personalNotes,
+                                savedMaterials = savedMaterials,
+                                quizAttempts = quizAttempts,
+                                orders = orders,
+                                isDarkMode = isDarkMode,
+                                notificationsEnabled = notificationsEnabled,
+                                hasAdminAccess = hasAdminAccess,
+                                isMainAdmin = mainViewModel.isMainAdmin,
+                                onOpenLanguagePicker = onOpenLanguagePicker,
+                                onOpenAdminPanel = {
                                     navController.navigate(Routes.ADMIN_PANEL) {
                                         launchSingleTop = true
                                     }
-                                } else {
-                                    showCoAdminLoginDialog = true
-                                }
-                            },
-                            onOpenNotifications = { showNotificationsSheet = true },
-                            onOpenBook = { bookId ->
-                                mainViewModel.selectBookForChapters(bookId)
-                                navController.navigate(Routes.bookDetail(bookId))
-                            },
-                            onContinueReading = { bookId, chapterId ->
-                                mainViewModel.selectBookForChapters(bookId)
-                                navController.navigate(Routes.reader(bookId, chapterId))
-                            },
-                            onOpenLibrary = { navigateTopLevel(Routes.LIBRARY) },
-                            onOpenAiTeacher = { navigateTopLevel(Routes.AI_TEACHER) },
-                            onOpenPractice = { navigateTopLevel(Routes.PRACTICE) },
-                            onOpenNotesAndVideos = { tab -> navController.navigate(Routes.notesVideos(tab)) },
-                            onOpenPlannerAndProgress = { navController.navigate(Routes.PLANNER_PROGRESS) },
-                            onOpenSubscriptions = openSubscriptions
-                        )
-                    }
-
-                    composable(Routes.LIBRARY) {
-                        LibraryScreen(
-                            textbooks = textbooks,
-                            readingProgressList = readingProgressList,
-                            activeCategories = activeCategories,
-                            activeSubjects = activeSubjects,
-                            onOpenBook = { bookId ->
-                                mainViewModel.selectBookForChapters(bookId)
-                                navController.navigate(Routes.bookDetail(bookId))
-                            }
-                        )
-                    }
-
-                    composable(Routes.AI_TEACHER) {
-                        AiTeacherScreen(
-                            viewModel = aiViewModel,
-                            profile = profile,
-                            onOpenLanguagePicker = onOpenLanguagePicker
-                        )
-                    }
-
-                    composable(Routes.PRACTICE) {
-                        QuizAndExamScreen(
-                            assessments = assessments,
-                            attempts = quizAttempts,
-                            leaderboardEntries = activeLeaderboard,
-                            currentUserId = currentUserId,
-                            isPaidUser = isPaidUser,
-                            onSelectAssessmentForLeaderboard = { assessmentId ->
-                                mainViewModel.selectAssessmentForLeaderboard(assessmentId)
-                            },
-                            onOpenSubscriptions = openSubscriptions,
-                            onRecordAttempt = { assessment, correct, incorrect, skipped, obtainedMarks, maxMarks, pct, secs, weak ->
-                                mainViewModel.submitQuizAttempt(
-                                    assessment = assessment,
-                                    correctCount = correct,
-                                    incorrectCount = incorrect,
-                                    unattemptedCount = skipped,
-                                    obtainedMarks = obtainedMarks,
-                                    maxMarks = maxMarks,
-                                    scorePercent = pct,
-                                    durationSeconds = secs,
-                                    weakTopics = weak
-                                )
-                            }
-                        )
-                    }
-
-                    composable(Routes.PROFILE) {
-                        ProfileAndManagementScreen(
-                            profile = profile,
-                            personalNotes = personalNotes,
-                            savedMaterials = savedMaterials,
-                            isDarkMode = isDarkMode,
-                            hasAdminAccess = hasAdminAccess,
-                            isMainAdmin = mainViewModel.isMainAdmin,
-                            onOpenLanguagePicker = onOpenLanguagePicker,
-                            onOpenAdminPanel = {
-                                navController.navigate(Routes.ADMIN_PANEL) {
-                                    launchSingleTop = true
-                                }
-                            },
-                            onToggleDarkMode = onToggleDarkMode,
-                            onEditPreferences = { navController.navigate(Routes.EDIT_PREFERENCES) },
-                            onOpenPlannerAndProgress = { navController.navigate(Routes.PLANNER_PROGRESS) },
-                            onOpenNotifications = { showNotificationsSheet = true },
-                            onSelectPlan = { tier -> mainViewModel.selectSubscriptionPlan(tier) },
-                            onDeleteNote = { noteId -> mainViewModel.deleteNote(noteId) },
-                            onSignOut = {
-                                signOutUser(credentialManager, scope)
-                            },
-                            openSubscriptionsSignal = openSubscriptionsSignal
-                        )
-                    }
+                                },
+                                onToggleDarkMode = onToggleDarkMode,
+                                onToggleNotifications = { enabled ->
+                                    scope.launch {
+                                        ThemePreferences.setNotificationsEnabled(context.applicationContext, enabled)
+                                    }
+                                },
+                                onEditPreferences = { navController.navigate(Routes.EDIT_PREFERENCES) },
+                                onOpenPlannerAndProgress = { navController.navigate(Routes.PLANNER_PROGRESS) },
+                                onOpenMockTests = { navigateTopLevel(Routes.PRACTICE) },
+                                onOpenConnectHub = { navController.navigate(Routes.CONNECT) { launchSingleTop = true } },
+                                onOpenNotifications = { showNotificationsSheet = true },
+                                onSelectPlan = { tier ->
+                                    mainViewModel.selectSubscriptionPlan(tier)
+                                    val priceMap = mapOf(
+                                        "MONTHLY" to ("Finzo Pro Monthly" to 99),
+                                        "QUARTERLY" to ("Finzo Pro Quarterly" to 249),
+                                        "HALF_YEARLY" to ("Finzo Pro Half-Yearly" to 449),
+                                        "YEARLY" to ("Finzo Pro Yearly" to 799)
+                                    )
+                                    priceMap[tier]?.let { (planLabel, inr) ->
+                                        coachingViewModel.recordOrderReceipt(
+                                            planTier = tier,
+                                            planName = planLabel,
+                                            amountInr = inr,
+                                            paymentMethod = "UPI / Card"
+                                        )
+                                    }
+                                },
+                                onUpdateProfileDetails = { updatedName, updatedPhoto ->
+                                    coachingViewModel.updateProfileDetails(updatedName, updatedPhoto)
+                                },
+                                onSubmitFeedback = { rating, comment ->
+                                    coachingViewModel.submitSupportOrFeedback(
+                                        userName = profile?.displayName ?: displayName,
+                                        category = "RATING",
+                                        rating = rating,
+                                        subject = "App Rating ($rating★)",
+                                        message = comment
+                                    )
+                                },
+                                onDeleteAccount = {
+                                    coachingViewModel.deleteAccountProfile {
+                                        Firebase.auth.currentUser?.delete()
+                                        signOutUser(credentialManager, scope)
+                                    }
+                                },
+                                onDeleteNote = { noteId -> mainViewModel.deleteNote(noteId) },
+                                onSignOut = {
+                                    signOutUser(credentialManager, scope)
+                                },
+                                openSubscriptionsSignal = openSubscriptionsSignal
+                            )
+                        }
 
                     composable(Routes.ADMIN_PANEL) {
                         val isBlockedNow = !mainViewModel.isMainAdmin &&
@@ -957,6 +1132,7 @@ private fun AuthenticatedTextbookShell(
                                 }
                             }
                         )
+                    }
                     }
                 }
             }

@@ -23,6 +23,7 @@ object ThemePreferences {
     private val DARK_MODE_KEY = booleanPreferencesKey("dark_mode_enabled")
     private val WELCOME_SEEN_KEY = booleanPreferencesKey("finzo_welcome_seen_v1")
     private val APP_LANGUAGE_KEY = stringPreferencesKey("app_language_code")
+    private val NOTIFICATIONS_ENABLED_KEY = booleanPreferencesKey("notifications_enabled")
     private val CLOUDINARY_CLOUD_NAME_KEY = stringPreferencesKey("cloudinary_cloud_name")
     private val CLOUDINARY_UPLOAD_PRESET_KEY = stringPreferencesKey("cloudinary_upload_preset")
 
@@ -35,6 +36,15 @@ object ThemePreferences {
     suspend fun setDarkMode(context: Context, enabled: Boolean) {
         context.themeDataStore.edit { prefs ->
             prefs[DARK_MODE_KEY] = enabled
+        }
+    }
+
+    fun observeNotificationsEnabled(context: Context): Flow<Boolean> =
+        context.themeDataStore.data.map { prefs -> prefs[NOTIFICATIONS_ENABLED_KEY] ?: true }
+
+    suspend fun setNotificationsEnabled(context: Context, enabled: Boolean) {
+        context.themeDataStore.edit { prefs ->
+            prefs[NOTIFICATIONS_ENABLED_KEY] = enabled
         }
     }
 

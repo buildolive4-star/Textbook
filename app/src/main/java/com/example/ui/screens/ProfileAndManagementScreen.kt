@@ -78,8 +78,24 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
 import com.example.data.model.CurriculumCatalog
+import com.example.data.model.OrderReceipt
 import com.example.data.model.PersonalNote
+import com.example.data.model.QuizAttempt
 import com.example.data.model.SavedMaterial
 import com.example.data.model.UserProfile
 import com.example.ui.i18n.LocalAppLanguage
@@ -87,33 +103,49 @@ import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.ErrorRed
+import com.example.ui.theme.FinzoCharcoal
+import com.example.ui.theme.FinzoYellow
 import com.example.ui.theme.NavyDark
 import com.example.ui.theme.NavyPrimary
 
-private enum class ProfileSubPage { MAIN, SUBSCRIPTIONS, SAVED_AND_NOTES }
+private enum class ProfileSubPage { MAIN, SUBSCRIPTIONS, SAVED_AND_NOTES, ORDERS }
 
 @Composable
 fun ProfileAndManagementScreen(
     profile: UserProfile?,
     personalNotes: List<PersonalNote>,
     savedMaterials: List<SavedMaterial>,
+    quizAttempts: List<QuizAttempt> = emptyList(),
+    orders: List<OrderReceipt> = emptyList(),
     isDarkMode: Boolean,
+    notificationsEnabled: Boolean = true,
     hasAdminAccess: Boolean,
     isMainAdmin: Boolean,
     onOpenLanguagePicker: () -> Unit,
     onOpenAdminPanel: () -> Unit,
     onToggleDarkMode: () -> Unit,
+    onToggleNotifications: (Boolean) -> Unit = {},
     onEditPreferences: () -> Unit,
     onOpenPlannerAndProgress: () -> Unit,
+    onOpenMockTests: () -> Unit = {},
+    onOpenConnectHub: () -> Unit = {},
     onOpenNotifications: () -> Unit,
     onSelectPlan: (tierId: String) -> Unit,
+    onUpdateProfileDetails: (displayName: String, photoUrl: String?) -> Unit = { _, _ -> },
+    onSubmitFeedback: (rating: Int, comment: String) -> Unit = { _, _ -> },
+    onDeleteAccount: () -> Unit = {},
     onDeleteNote: (noteId: String) -> Unit,
     onSignOut: () -> Unit,
     openSubscriptionsSignal: Int = 0
 ) {
     val strings = LocalAppStrings.current
     val currentLanguage = LocalAppLanguage.current
+    val context = LocalContext.current
     var subPage by remember { mutableStateOf(ProfileSubPage.MAIN) }
+    var showEditProfileDialog by remember { mutableStateOf(false) }
+    var showRateDialog by remember { mutableStateOf(false) }
+    var infoDialogType by remember { mutableStateOf<ProfileInfoDialogType?>(null) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(openSubscriptionsSignal) {
         if (openSubscriptionsSignal > 0) {
@@ -156,19 +188,32 @@ fun ProfileAndManagementScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(60.dp)
+                                        .size(62.dp)
                                         .clip(CircleShape)
-                                        .background(EmeraldSecondary),
+                                        .background(FinzoYellow)
+                                        .clickable { showEditProfileDialog = true },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = name.take(1).uppercase(),
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    if (!profile?.photoUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = profile?.photoUrl,
+                                            contentDescription = "Profile photo",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Text(
+                                            text = name.take(1).uppercase(),
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            color = FinzoCharcoal,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
                                 }
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
                                     Text(
                                         text = name,
                                         style = MaterialTheme.typography.titleLarge,
@@ -196,7 +241,7 @@ fun ProfileAndManagementScreen(
                                             color = if (currentTier == "FREE") EmeraldSecondary else AmberAccent
                                         ) {
                                             Text(
-                                                text = if (currentTier == "FREE") "FREE (ADS)" else "${currentTier.replace("_", " ")} • AD-FREE",
+                                                text = if (currentTier == "FREE") "FREE" else "${currentTier.replace("_", " ")} • PRO",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White,
@@ -205,9 +250,24 @@ fun ProfileAndManagementScreen(
                                         }
                                     }
                                 }
+                                IconButton(
+                                    onClick = { showEditProfileDialog = true },
+                                    modifier = Modifier.testTag("edit_profile_button")
+                                ) {
+                                    Icon(Icons.Filled.Edit, contentDescription = "Edit Profile", tint = FinzoYellow)
+                                }
                             }
                         }
                     }
+                }
+
+                // My Tests, My Reports & My Progress Summary
+                item {
+                    MyTestsAndProgressSummaryCard(
+                        attempts = quizAttempts,
+                        onOpenMockTests = onOpenMockTests,
+                        onOpenProgressReport = onOpenPlannerAndProgress
+                    )
                 }
 
                 // Menu Cards
@@ -258,6 +318,22 @@ fun ProfileAndManagementScreen(
                             )
                             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                             ProfileRowItem(
+                                icon = Icons.Filled.ReceiptLong,
+                                title = "Orders & Invoices",
+                                subtitle = "${orders.size} receipts • Download PDF invoices",
+                                accent = EmeraldSecondary,
+                                onClick = { subPage = ProfileSubPage.ORDERS }
+                            )
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                            ProfileRowItem(
+                                icon = Icons.Filled.Public,
+                                title = "Connect, Map & Support",
+                                subtitle = "Social Media • Goregaon West Map • FAQ & Help",
+                                accent = Color(0xFF0A66C2),
+                                onClick = onOpenConnectHub
+                            )
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                            ProfileRowItem(
                                 icon = Icons.Filled.Notifications,
                                 title = strings.announcements,
                                 subtitle = strings.notificationsTitle,
@@ -287,45 +363,146 @@ fun ProfileAndManagementScreen(
                     }
                 }
 
-                // Appearance Toggle
+                // Settings: Appearance & Notification Alerts
                 item {
                     Card(
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(Icons.Filled.DarkMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Column {
-                                    Text(strings.darkTheme, style = MaterialTheme.typography.titleSmall)
-                                    Text(strings.darkThemeSubtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Icon(Icons.Filled.DarkMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Column {
+                                        Text(strings.darkTheme, style = MaterialTheme.typography.titleSmall)
+                                        Text(strings.darkThemeSubtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
+                                Switch(checked = isDarkMode, onCheckedChange = { onToggleDarkMode() })
                             }
-                            Switch(checked = isDarkMode, onCheckedChange = { onToggleDarkMode() })
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Icon(Icons.Filled.Notifications, contentDescription = null, tint = AmberAccent)
+                                    Column {
+                                        Text("Exam & Batch Alerts", style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            if (notificationsEnabled) "In-app exam & announcement alerts ON" else "Alerts muted",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = notificationsEnabled,
+                                    onCheckedChange = onToggleNotifications,
+                                    modifier = Modifier.testTag("notifications_toggle_switch")
+                                )
+                            }
                         }
                     }
                 }
 
-                // Sign Out Button
+                // Trust, Legal, Security, Updates & Feedback Card
                 item {
-                    OutlinedButton(
-                        onClick = onSignOut,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("sign_out_button")
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.signOut, style = MaterialTheme.typography.labelLarge)
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            ProfileRowItem(
+                                icon = Icons.Filled.Security,
+                                title = "Account Security & Password",
+                                subtitle = "Manage Google Sign-In & password settings",
+                                accent = NavyPrimary,
+                                onClick = {
+                                    try {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://myaccount.google.com/security")))
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            )
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                            ProfileRowItem(
+                                icon = Icons.Filled.Star,
+                                title = "Rate Us & Feedback",
+                                subtitle = "Share a rating or suggest a new mock test",
+                                accent = AmberAccent,
+                                onClick = { showRateDialog = true }
+                            )
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                            ProfileRowItem(
+                                icon = Icons.Filled.PrivacyTip,
+                                title = "Privacy Policy",
+                                subtitle = "How Finzo protects your learning data",
+                                accent = EmeraldSecondary,
+                                onClick = { infoDialogType = ProfileInfoDialogType.PRIVACY_POLICY }
+                            )
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                            ProfileRowItem(
+                                icon = Icons.Filled.Gavel,
+                                title = "Terms & Conditions",
+                                subtitle = "Usage policy & exam guidelines",
+                                accent = Color(0xFF475569),
+                                onClick = { infoDialogType = ProfileInfoDialogType.TERMS }
+                            )
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                            ProfileRowItem(
+                                icon = Icons.Filled.SystemUpdate,
+                                title = "Check for Updates",
+                                subtitle = "Finzo v2.0.0 • What's New",
+                                accent = Color(0xFF0284C7),
+                                onClick = { infoDialogType = ProfileInfoDialogType.UPDATE_CHECK }
+                            )
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                            ProfileRowItem(
+                                icon = Icons.Filled.Info,
+                                title = "About Finzo",
+                                subtitle = "Version 2.0.0 • Coaching & Exam Platform",
+                                accent = FinzoCharcoal,
+                                onClick = { infoDialogType = ProfileInfoDialogType.ABOUT_US }
+                            )
+                        }
+                    }
+                }
+
+                // Sign Out & Delete Account Buttons
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("sign_out_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.signOut, style = MaterialTheme.typography.labelLarge)
+                        }
+                        TextButton(
+                            onClick = { showDeleteAccountDialog = true },
+                            colors = ButtonDefaults.textButtonColors(contentColor = ErrorRed),
+                            modifier = Modifier.fillMaxWidth().testTag("delete_account_button")
+                        ) {
+                            Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Delete Account", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
@@ -347,6 +524,52 @@ fun ProfileAndManagementScreen(
                 onDeleteNote = onDeleteNote
             )
         }
+
+        ProfileSubPage.ORDERS -> {
+            OrdersAndInvoicesView(
+                studentName = profile?.displayName ?: "Student",
+                studentEmail = profile?.email ?: "",
+                orders = orders,
+                onBack = { subPage = ProfileSubPage.MAIN },
+                onOpenPlans = { subPage = ProfileSubPage.SUBSCRIPTIONS }
+            )
+        }
+    }
+
+    if (showEditProfileDialog) {
+        EditProfileDialog(
+            initialName = profile?.displayName ?: "Student",
+            initialPhotoUrl = profile?.photoUrl,
+            onDismiss = { showEditProfileDialog = false },
+            onSave = { updatedName, updatedPhoto ->
+                onUpdateProfileDetails(updatedName, updatedPhoto)
+                showEditProfileDialog = false
+            }
+        )
+    }
+
+    if (showRateDialog) {
+        RateAndFeedbackDialog(
+            onDismiss = { showRateDialog = false },
+            onSubmitFeedback = onSubmitFeedback
+        )
+    }
+
+    infoDialogType?.let { type ->
+        LegalAndInfoDialog(
+            type = type,
+            onDismiss = { infoDialogType = null }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        DeleteAccountConfirmDialog(
+            onDismiss = { showDeleteAccountDialog = false },
+            onConfirmDelete = {
+                showDeleteAccountDialog = false
+                onDeleteAccount()
+            }
+        )
     }
 }
 

@@ -87,7 +87,12 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.firebase.CoAdminSecurity
+import androidx.compose.material.icons.filled.Article
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.School
 import com.example.data.model.Announcement
+import com.example.data.model.BlogArticle
+import com.example.data.model.CoachingCatalog
 import com.example.data.model.LiveClass
 import com.example.data.model.QuizAttempt
 import com.example.data.model.ReadingProgress
@@ -134,6 +139,7 @@ fun HomeDashboardScreen(
     readingProgressList: List<ReadingProgress>,
     quizAttempts: List<QuizAttempt>,
     announcements: List<Announcement>,
+    blogs: List<BlogArticle> = CoachingCatalog.starterBlogs,
     isDarkMode: Boolean,
     onOpenLanguagePicker: () -> Unit,
     onToggleDarkMode: () -> Unit,
@@ -146,6 +152,8 @@ fun HomeDashboardScreen(
     onOpenPractice: () -> Unit,
     onOpenNotesAndVideos: (initialTab: Int) -> Unit,
     onOpenPlannerAndProgress: () -> Unit,
+    onOpenBlog: (blogId: String?) -> Unit = {},
+    onOpenConnectHub: () -> Unit = {},
     onOpenSubscriptions: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
@@ -347,6 +355,84 @@ fun HomeDashboardScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1A. Coaching Quick Access Pill Strip (Courses, Mock Tests, Videos, Blog, AI Tutor, Connect & Map)
+        item {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().testTag("home_quick_access_strip")
+            ) {
+                item {
+                    HomeQuickChip("Courses", Icons.Filled.School, FinzoYellow, FinzoCharcoal, onOpenLibrary)
+                }
+                item {
+                    HomeQuickChip("Mock Tests", Icons.Filled.Quiz, EmeraldSecondary, Color.White, onOpenPractice)
+                }
+                item {
+                    HomeQuickChip("Videos", Icons.Filled.PlayCircle, Color(0xFFDC2626), Color.White) { onOpenNotesAndVideos(1) }
+                }
+                item {
+                    HomeQuickChip("Blog", Icons.Filled.Article, NavyPrimary, Color.White) { onOpenBlog(null) }
+                }
+                item {
+                    HomeQuickChip("AI Tutor", Icons.Filled.AutoAwesome, RoyalPurple, Color.White, onOpenAiTeacher)
+                }
+                item {
+                    HomeQuickChip("Connect & Map", Icons.Filled.LocationOn, Color(0xFF0A66C2), Color.White, onOpenConnectHub)
+                }
+            }
+        }
+
+        // 1A-2. New Batch Spotlight Banner (CIA Part 1 & Part 2)
+        item {
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = FinzoCharcoal),
+                border = BorderStroke(1.2.dp, FinzoYellow),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenLibrary)
+                    .testTag("home_new_batch_banner")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Surface(shape = CircleShape, color = FinzoYellow) {
+                            Text(
+                                text = "NEW BATCH 2026 LIVE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FinzoCharcoal,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = "CIA Part 1 & Part 2 Fast-Track",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "YouTube HD Lectures • Virtual Mock Tests • PDF Reports",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFDE68A)
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = FinzoYellow,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Courses", tint = FinzoCharcoal)
                         }
                     }
                 }
@@ -790,6 +876,84 @@ fun HomeDashboardScreen(
                             .testTag("tool_study_planner")
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    BentoLearningTile(
+                        icon = Icons.Filled.Article,
+                        title = "Coaching Blog",
+                        subtitle = "CIA, CS, CMA Tips",
+                        gradient = listOf(FinzoCharcoal, Color(0xFF854D0E)),
+                        onClick = { onOpenBlog(null) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tool_coaching_blog")
+                    )
+                    BentoLearningTile(
+                        icon = Icons.Filled.LocationOn,
+                        title = "Connect & Map",
+                        subtitle = "Social • Call • Map",
+                        gradient = listOf(Color(0xFF0A66C2), ElectricCyan),
+                        onClick = onOpenConnectHub,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tool_connect_hub")
+                    )
+                }
+            }
+        }
+
+        // 5B. Latest Coaching Blog Articles Preview
+        if (blogs.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "Latest Coaching Blog",
+                    actionLabel = "All Articles",
+                    onActionClick = { onOpenBlog(null) }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(blogs.take(4), key = { it.id }) { article ->
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+                            modifier = Modifier
+                                .width(248.dp)
+                                .clickable { onOpenBlog(article.id) }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(shape = CircleShape, color = FinzoYellow.copy(alpha = 0.24f)) {
+                                    Text(
+                                        text = "${article.category} • ${article.readMinutes} min",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = FinzoCharcoal,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Text(
+                                    text = article.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = article.summary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1004,3 +1168,40 @@ private fun BentoLearningTile(
         }
     }
 }
+
+@Composable
+private fun HomeQuickChip(
+    label: String,
+    icon: ImageVector,
+    bgColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = CircleShape,
+        color = bgColor,
+        shadowElevation = 2.dp,
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = contentColor,
+                maxLines = 1
+            )
+        }
+    }
+}
+

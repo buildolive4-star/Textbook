@@ -19,6 +19,7 @@ data class UserProfile(
     val userId: String = "",
     val displayName: String = "Student",
     val email: String? = null,
+    val photoUrl: String? = null,
     val board: String = "CBSE",
     val classLevel: String = "Class 10",
     val medium: String = "English",
@@ -243,6 +244,7 @@ data class CoAdminSession(
 data class QuestionItem(
     val prompt: String = "",
     val type: String = "MCQ",
+    val casePassage: String = "",
     val options: List<String> = emptyList(),
     val correctIndex: Long = 0L,
     val correctText: String = "",

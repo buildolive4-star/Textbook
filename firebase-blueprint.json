@@ -8,6 +8,7 @@
         "userId": { "type": "string", "description": "Firebase Auth UID matching document ID" },
         "displayName": { "type": "string", "description": "Student display name (1..80 chars)" },
         "email": { "type": "string", "description": "Optional email address" },
+        "photoUrl": { "type": "string", "description": "Optional profile photo URI or URL" },
         "board": { "type": "string", "enum": ["CBSE", "ICSE", "State Board", "Other"] },
         "classLevel": { "type": "string", "description": "Class 1 through Class 12" },
         "medium": { "type": "string", "enum": ["English", "Hindi", "Tamil", "Telugu", "Bengali", "Marathi", "Gujarati", "Kannada", "Malayalam", "Punjabi", "Odia", "Urdu", "Assamese", "Sanskrit", "Maithili", "Bilingual"] },
@@ -143,7 +144,7 @@
       "properties": {
         "userId": { "type": "string" },
         "materialId": { "type": "string" },
-        "itemType": { "type": "string", "enum": ["NOTE", "VIDEO", "BOOK"] },
+        "itemType": { "type": "string", "enum": ["NOTE", "VIDEO", "BOOK", "COURSE", "BLOG"] },
         "title": { "type": "string" },
         "subject": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -336,6 +337,81 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "coAdminId", "coAdminName", "authProof", "createdAt"]
+    },
+    "BlogArticle": {
+      "title": "BlogArticle",
+      "description": "Coaching editorial blog post across CIA, CS, CMA, and Exam Tips.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "summary": { "type": "string" },
+        "content": { "type": "string" },
+        "author": { "type": "string" },
+        "readMinutes": { "type": "integer" },
+        "coverAccentHex": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "summary", "content", "author", "readMinutes", "published", "createdBy", "createdAt", "updatedAt"]
+    },
+    "BlogComment": {
+      "title": "BlogComment",
+      "description": "Student comment on a coaching blog article.",
+      "type": "object",
+      "properties": {
+        "blogId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blogId", "userId", "userName", "text", "createdAt"]
+    },
+    "BlogLike": {
+      "title": "BlogLike",
+      "description": "Student like document keyed by UID under a blog article.",
+      "type": "object",
+      "properties": {
+        "blogId": { "type": "string" },
+        "userId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blogId", "userId", "createdAt"]
+    },
+    "OrderReceipt": {
+      "title": "OrderReceipt",
+      "description": "Subscription order and payment invoice record owned by a student.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "planTier": { "type": "string" },
+        "planName": { "type": "string" },
+        "amountInr": { "type": "integer" },
+        "paymentMethod": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "orderNumber", "planTier", "planName", "amountInr", "paymentMethod", "status", "createdAt"]
+    },
+    "SupportFeedback": {
+      "title": "SupportFeedback",
+      "description": "Student support inquiry or Play Store rating/feedback submission.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "category": { "type": "string", "enum": ["SUPPORT", "FEEDBACK", "RATING"] },
+        "rating": { "type": "integer" },
+        "subject": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "category", "rating", "subject", "message", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -406,6 +482,26 @@
     "/coAdminSessions/{uid}": {
       "schema": "CoAdminSession",
       "description": "Verified Co-Admin active sessions granting educator permissions."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": "OrderReceipt",
+      "description": "Student subscription order history and invoice receipts."
+    },
+    "/users/{userId}/supportTickets/{ticketId}": {
+      "schema": "SupportFeedback",
+      "description": "Student help requests, contact messages, and app feedback."
+    },
+    "/blogs/{blogId}": {
+      "schema": "BlogArticle",
+      "description": "Published coaching articles across CIA, CS, CMA, and Exam Tips."
+    },
+    "/blogs/{blogId}/comments/{commentId}": {
+      "schema": "BlogComment",
+      "description": "Comments posted by signed-in students on blog articles."
+    },
+    "/blogs/{blogId}/likes/{uid}": {
+      "schema": "BlogLike",
+      "description": "Per-user likes on blog articles."
     }
   }
 }

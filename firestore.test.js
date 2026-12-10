@@ -677,4 +677,156 @@ test("Multilingual support: Tamil, Telugu, Bengali, Marathi, Urdu & 10+ Indian l
   );
 });
 
+test("Coaching features: blogs, comments, likes, orders, supportTickets, profile photoUrl, and COURSE/BLOG bookmarks", async () => {
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+  const dbA = testEnv.authenticatedContext(STUDENT_A).firestore();
+  const dbB = testEnv.authenticatedContext(STUDENT_B).firestore();
+  const now = pastDate(3000);
+
+  // Student A profile create & photoUrl update
+  await assertSucceeds(
+    dbA.collection("users").doc(STUDENT_A).set({
+      userId: STUDENT_A,
+      displayName: "Meera Nair",
+      email: "meera@finzo.edu",
+      photoUrl: "https://example.com/meera.jpg",
+      board: "CBSE",
+      classLevel: "Class 12",
+      medium: "English",
+      academicSession: "2026-27",
+      subjects: ["Mathematics", "Economics"],
+      onboardingDone: true,
+      planTier: "FREE",
+      studyMinutesTotal: 30,
+      streakDays: 2,
+      aiQueriesToday: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    dbA.collection("users").doc(STUDENT_A).update({
+      displayName: "Meera N.",
+      photoUrl: "content://media/picker/123",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // SavedMaterial with COURSE & BLOG itemType
+  await assertSucceeds(
+    dbA.collection("users").doc(STUDENT_A).collection("savedMaterials").doc("course_cia_1").set({
+      userId: STUDENT_A,
+      materialId: "course_cia_1",
+      itemType: "COURSE",
+      title: "CIA Part 1 — Essentials of Internal Auditing",
+      subject: "CIA Part 1",
+      createdAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    dbA.collection("users").doc(STUDENT_A).collection("savedMaterials").doc("blog_cia_1").set({
+      userId: STUDENT_A,
+      materialId: "blog_cia_1",
+      itemType: "BLOG",
+      title: "How to Attempt CIA MCQ",
+      subject: "CIA",
+      createdAt: now,
+    })
+  );
+
+  // Orders: owner create & list succeed, cross-user fails
+  await assertSucceeds(
+    dbA.collection("users").doc(STUDENT_A).collection("orders").doc("ord_1").set({
+      userId: STUDENT_A,
+      orderNumber: "FNZ-100234",
+      planTier: "MONTHLY",
+      planName: "Finzo Pro Monthly",
+      amountInr: 299,
+      paymentMethod: "UPI",
+      status: "PAID",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(dbA.collection("users").doc(STUDENT_A).collection("orders").get());
+  await assertFails(dbB.collection("users").doc(STUDENT_A).collection("orders").get());
+
+  // SupportTickets: owner create & list succeed, cross-user fails
+  await assertSucceeds(
+    dbA.collection("users").doc(STUDENT_A).collection("supportTickets").doc("tkt_1").set({
+      userId: STUDENT_A,
+      userName: "Meera N.",
+      category: "FEEDBACK",
+      rating: 5,
+      subject: "Great Mock Test Reports",
+      message: "Topic-wise analytics helped me improve my CIA score.",
+      status: "SUBMITTED",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(dbA.collection("users").doc(STUDENT_A).collection("supportTickets").get());
+  await assertFails(dbB.collection("users").doc(STUDENT_A).collection("supportTickets").get());
+
+  // Blogs: Admin creates; Student cannot create; Student filtered query succeeds, unfiltered fails
+  const blogPayload = {
+    title: "How to Attempt CIA MCQ Without Second-Guessing",
+    category: "CIA",
+    summary: "Master elimination strategies for CIA Part 1 and Part 2.",
+    content: "Read the stem carefully and eliminate extreme qualifiers first.",
+    author: "Finzo Faculty",
+    readMinutes: 5,
+    coverAccentHex: "#B37400",
+    published: true,
+    createdBy: ADMIN_UID,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await assertFails(
+    dbA.collection("blogs").doc("blog_1").set({ ...blogPayload, createdBy: STUDENT_A })
+  );
+  await assertSucceeds(adminDb.collection("blogs").doc("blog_1").set(blogPayload));
+  await assertSucceeds(dbA.collection("blogs").where("published", "==", true).get());
+  await assertFails(dbA.collection("blogs").get());
+
+  // Blog comments: signed-in create & list; owner delete succeeds; other student delete fails
+  await assertSucceeds(
+    dbA.collection("blogs").doc("blog_1").collection("comments").doc("cmt_1").set({
+      blogId: "blog_1",
+      userId: STUDENT_A,
+      userName: "Meera N.",
+      text: "Very helpful checklist for exam day!",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(dbB.collection("blogs").doc("blog_1").collection("comments").get());
+  await assertFails(
+    dbB.collection("blogs").doc("blog_1").collection("comments").doc("cmt_1").delete()
+  );
+  await assertSucceeds(
+    dbA.collection("blogs").doc("blog_1").collection("comments").doc("cmt_1").delete()
+  );
+
+  // Blog likes: owner create & delete succeed; cross-user create/delete fail
+  await assertSucceeds(
+    dbA.collection("blogs").doc("blog_1").collection("likes").doc(STUDENT_A).set({
+      blogId: "blog_1",
+      userId: STUDENT_A,
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    dbB.collection("blogs").doc("blog_1").collection("likes").doc(STUDENT_A).delete()
+  );
+  await assertSucceeds(
+    dbA.collection("blogs").doc("blog_1").collection("likes").doc(STUDENT_A).delete()
+  );
+});
+
+
 

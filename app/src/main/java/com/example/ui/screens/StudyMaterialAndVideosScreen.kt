@@ -96,6 +96,8 @@ import com.example.ui.components.InAppFullscreenVideoDialog
 import com.example.ui.components.InAppPdfViewerDialog
 import com.example.ui.components.InAppZoomMeetingDialog
 import com.example.ui.components.SponsoredAdBannerCard
+import com.example.ui.components.YouTubeEmbedPlayerDialog
+import com.example.ui.components.YouTubeHelper
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.ElectricCyan
@@ -134,6 +136,7 @@ fun StudyMaterialAndVideosScreen(
     var activePdfViewerMaterial by remember { mutableStateOf<StudyMaterial?>(null) }
     var activeZoomLiveClass by remember { mutableStateOf<LiveClass?>(null) }
     var fullscreenVideoMaterial by remember { mutableStateOf<StudyMaterial?>(null) }
+    var activeYouTubeMaterial by remember { mutableStateOf<StudyMaterial?>(null) }
 
     val savedIds = remember(savedMaterials) { savedMaterials.map { it.materialId }.toSet() }
     val noteCategories = listOf(
@@ -162,7 +165,7 @@ fun StudyMaterialAndVideosScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Zoom Live • Cloudinary HD Videos & PDFs",
+                            text = "Zoom Live • YouTube & Cloudinary HD Lectures • PDFs",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -472,16 +475,24 @@ fun StudyMaterialAndVideosScreen(
                         val isSaved = item.id in savedIds
                         val accent = subjectColor(item.subject)
                         val gradient = subjectGradient(item.subject)
-                        val hasCloudVideo = CoAdminSecurity.isValidHttpsUrl(item.videoUrl)
+                        val isYouTube = YouTubeHelper.isYouTubeUrl(item.videoUrl)
+                        val hasCloudVideo = CoAdminSecurity.isValidHttpsUrl(item.videoUrl) && !isYouTube
                         val thumbUrl = remember(item.thumbnailUrl, item.videoUrl) {
                             item.thumbnailUrl.takeIf { CoAdminSecurity.isValidHttpsUrl(it) }
+                                ?: YouTubeHelper.thumbnailUrl(item.videoUrl)
                                 ?: CloudinaryService.deriveVideoThumbnailUrl(item.videoUrl)
                         }
 
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { openedMaterial = item },
+                                .clickable {
+                                    if (isYouTube) {
+                                        activeYouTubeMaterial = item
+                                    } else {
+                                        openedMaterial = item
+                                    }
+                                },
                             shape = RoundedCornerShape(22.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
@@ -534,7 +545,11 @@ fun StudyMaterialAndVideosScreen(
                                     // Top-left Badge
                                     Surface(
                                         shape = CircleShape,
-                                        color = if (hasCloudVideo) ElectricCyan else Color.Black.copy(alpha = 0.45f),
+                                        color = when {
+                                            isYouTube -> Color(0xFFDC2626)
+                                            hasCloudVideo -> ElectricCyan
+                                            else -> Color.Black.copy(alpha = 0.45f)
+                                        },
                                         modifier = Modifier
                                             .align(Alignment.TopStart)
                                             .padding(12.dp)
@@ -551,7 +566,11 @@ fun StudyMaterialAndVideosScreen(
                                                 modifier = Modifier.size(13.dp)
                                             )
                                             Text(
-                                                text = if (hasCloudVideo) "Cloudinary HD" else "Concept Lesson",
+                                                text = when {
+                                                    isYouTube -> "YouTube HD"
+                                                    hasCloudVideo -> "Cloudinary HD"
+                                                    else -> "Concept Lesson"
+                                                },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White
@@ -1197,6 +1216,26 @@ fun StudyMaterialAndVideosScreen(
             liveClass = liveClass,
             studentName = studentName,
             onDismiss = { activeZoomLiveClass = null }
+        )
+    }
+
+    // In-App YouTube Embedded Lecture Player
+    activeYouTubeMaterial?.let { yt ->
+        YouTubeEmbedPlayerDialog(
+            title = yt.title,
+            subtitle = "${yt.subject} • ${yt.classLevel}",
+            youtubeUrl = yt.videoUrl,
+            onShare = {
+                ContentShareHelper.shareMaterialOrPdf(
+                    context = context,
+                    materialId = yt.id,
+                    title = yt.title,
+                    category = yt.category,
+                    subject = yt.subject,
+                    isVideo = true
+                )
+            },
+            onDismiss = { activeYouTubeMaterial = null }
         )
     }
 }

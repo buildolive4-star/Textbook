@@ -69,24 +69,40 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.firebase.CoAdminSecurity
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material3.ModalBottomSheet
 import com.example.data.model.Chapter
+import com.example.data.model.CoachingCatalog
+import com.example.data.model.CoachingCourse
 import com.example.data.model.CurriculumCatalog
 import com.example.data.model.ReadingProgress
 import com.example.data.model.Textbook
 import com.example.ui.components.InAppPdfViewerDialog
 import com.example.ui.components.TextbookCoverCard
+import com.example.ui.components.YouTubeEmbedPlayerDialog
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.EmeraldSecondary
+import com.example.ui.theme.ErrorRed
+import com.example.ui.theme.FinzoCharcoal
+import com.example.ui.theme.FinzoYellow
 import com.example.ui.theme.subjectColor
 import com.example.util.ContentShareHelper
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     textbooks: List<Textbook>,
     readingProgressList: List<ReadingProgress>,
     activeCategories: List<String> = CurriculumCatalog.categories.filterNot { it == "All" },
     activeSubjects: List<String> = CurriculumCatalog.allSubjects,
+    savedCourseIds: Set<String> = emptySet(),
+    onToggleSaveCourse: (CoachingCourse) -> Unit = {},
+    onOpenPractice: () -> Unit = {},
     onOpenBook: (String) -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -94,6 +110,9 @@ fun LibraryScreen(
     var selectedCategory by remember { mutableStateOf("All") }
     var selectedSubject by remember { mutableStateOf("All") }
     var selectedBoard by remember { mutableStateOf("All") }
+    var sortMode by remember { mutableStateOf("Featured") }
+    var selectedCourse by remember { mutableStateOf<CoachingCourse?>(null) }
+    var activeCourseYouTube by remember { mutableStateOf<CoachingCourse?>(null) }
 
     val progressByBook = remember(readingProgressList) {
         readingProgressList.associateBy { it.bookId }
@@ -101,8 +120,23 @@ fun LibraryScreen(
     val categoryOptions = remember(activeCategories) { listOf("All") + activeCategories.distinct() }
     val subjectOptions = remember(activeSubjects) { listOf("All") + activeSubjects.distinct() }
 
-    val filteredBooks = remember(textbooks, searchQuery, selectedCategory, selectedSubject, selectedBoard) {
-        textbooks.filter { book ->
+    val filteredCourses = remember(searchQuery, sortMode) {
+        val base = CoachingCatalog.coachingCourses.filter { c ->
+            searchQuery.isBlank() ||
+                c.title.contains(searchQuery, ignoreCase = true) ||
+                c.tagline.contains(searchQuery, ignoreCase = true) ||
+                c.shortCode.contains(searchQuery, ignoreCase = true) ||
+                c.category.contains(searchQuery, ignoreCase = true)
+        }
+        when (sortMode) {
+            "Title A-Z" -> base.sortedBy { it.title }
+            "Most Lectures" -> base.sortedByDescending { it.lecturesCount }
+            else -> base
+        }
+    }
+
+    val filteredBooks = remember(textbooks, searchQuery, selectedCategory, selectedSubject, selectedBoard, sortMode) {
+        val base = textbooks.filter { book ->
             val matchesQuery = searchQuery.isBlank() ||
                 book.title.contains(searchQuery, ignoreCase = true) ||
                 book.subject.contains(searchQuery, ignoreCase = true) ||
@@ -111,6 +145,11 @@ fun LibraryScreen(
             val matchesSubj = selectedSubject == "All" || book.subject.equals(selectedSubject, ignoreCase = true)
             val matchesBoard = selectedBoard == "All" || book.board.equals(selectedBoard, ignoreCase = true)
             matchesQuery && matchesCat && matchesSubj && matchesBoard
+        }
+        when (sortMode) {
+            "Title A-Z" -> base.sortedBy { it.title }
+            "Free First" -> base.sortedBy { it.premiumOnly }
+            else -> base
         }
     }
 
@@ -182,19 +221,115 @@ fun LibraryScreen(
             }
         }
 
-        // Search Bar
+        // Search Bar + Sort Chips
         item {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text(strings.searchBooksPlaceholder) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search") },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("library_search_input")
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search CIA Part 1, Part 2, CMA, CS or Books...") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("library_search_input")
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("Featured", "Title A-Z", "Free First")) { mode ->
+                        FilterChip(
+                            selected = sortMode == mode,
+                            onClick = { sortMode = mode },
+                            label = { Text("Sort: $mode") }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Coaching Courses Section (CIA Part 1, Part 2, CMA, CS)
+        if (filteredCourses.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Coaching Courses (CIA • CMA • CS)",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    filteredCourses.forEach { course ->
+                        val isWishlisted = course.id in savedCourseIds
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, FinzoYellow.copy(alpha = 0.5f)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedCourse = course }
+                                .testTag("course_card_${course.id}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(shape = CircleShape, color = FinzoYellow) {
+                                        Text(
+                                            text = "${course.shortCode} • ${course.durationLabel}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = FinzoCharcoal,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    IconButton(onClick = { onToggleSaveCourse(course) }) {
+                                        Icon(
+                                            imageVector = if (isWishlisted) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                            contentDescription = "Save to Wishlist",
+                                            tint = if (isWishlisted) ErrorRed else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Text(course.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "${course.tagline} • ${course.lecturesCount} Lectures • ${course.mockTestsCount} Mock Tests",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = course.feeLabel,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = EmeraldSecondary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Button(
+                                        onClick = { selectedCourse = course },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = FinzoCharcoal, contentColor = FinzoYellow)
+                                    ) {
+                                        Text("View Syllabus", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Digital Textbooks Library",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
         // Class Category Chips
@@ -292,6 +427,76 @@ fun LibraryScreen(
         }
 
         item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+
+    selectedCourse?.let { course ->
+        ModalBottomSheet(onDismissRequest = { selectedCourse = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(shape = CircleShape, color = FinzoYellow) {
+                    Text(
+                        text = "${course.shortCode} • ${course.durationLabel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FinzoCharcoal,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+                Text(course.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(course.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Course Highlights", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                course.highlights.forEach { hl ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = EmeraldSecondary, modifier = Modifier.size(16.dp))
+                        Text(hl, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            activeCourseYouTube = course
+                            selectedCourse = null
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = FinzoYellow, contentColor = FinzoCharcoal),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Icon(Icons.Filled.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Watch Demo", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            selectedCourse = null
+                            onOpenPractice()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Icon(Icons.Filled.Quiz, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Mock Test", fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+
+    activeCourseYouTube?.let { course ->
+        YouTubeEmbedPlayerDialog(
+            title = "${course.title} — Demo Lecture",
+            subtitle = course.shortCode,
+            youtubeUrl = course.sampleYoutubeUrl,
+            onDismiss = { activeCourseYouTube = null }
+        )
     }
 }
 

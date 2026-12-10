@@ -9,6 +9,7 @@ import com.example.data.model.CatalogConfig
 import com.example.data.model.Chapter
 import com.example.data.model.CoAdminAccount
 import com.example.data.model.CoAdminSession
+import com.example.data.model.CoachingCatalog
 import com.example.data.model.CurriculumCatalog
 import com.example.data.model.LeaderboardEntry
 import com.example.data.model.LiveClass
@@ -187,11 +188,13 @@ class MainViewModel(
         catalogConfig
     ) { list, cfg ->
         val hidden = cfg.hiddenItemIds.toSet()
-        list.filterNot { it.id in hidden }
+        val existingIds = list.map { it.id }.toSet()
+        val merged = list + CoachingCatalog.starterYoutubeLectures.filterNot { it.id in existingIds }
+        merged.filterNot { it.id in hidden }
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-        CurriculumCatalog.starterStudyMaterials
+        CoachingCatalog.starterYoutubeLectures + CurriculumCatalog.starterStudyMaterials
     )
 
     val assessments: StateFlow<List<Assessment>> = combine(
@@ -203,11 +206,13 @@ class MainViewModel(
         catalogConfig
     ) { list, cfg ->
         val hidden = cfg.hiddenItemIds.toSet()
-        list.filterNot { it.id in hidden }
+        val existingIds = list.map { it.id }.toSet()
+        val merged = CoachingCatalog.starterCoachingAssessments.filterNot { it.id in existingIds } + list
+        merged.filterNot { it.id in hidden }
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-        CurriculumCatalog.starterAssessments
+        CoachingCatalog.starterCoachingAssessments + CurriculumCatalog.starterAssessments
     )
 
     val announcements: StateFlow<List<Announcement>> = combine(

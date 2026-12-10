@@ -5,8 +5,8 @@ import android.content.Intent
 import com.example.BuildConfig
 
 /**
- * Shares content exclusively as an interactive App Deep Link + Play Store / Install link
- * rather than copying raw study notes or PDF text, driving recipients to install and read inside Textbook.
+ * Shares Finzo courses, mock test results, blog articles, videos, and social posts
+ * cleanly via Android Share Sheet / WhatsApp.
  */
 object ContentShareHelper {
 
@@ -21,19 +21,18 @@ object ContentShareHelper {
         val deepLink = "$APP_SCHEME://$APP_HOST/book/$bookId"
         val webLink = "$WEB_SHARE_BASE/book/$bookId"
         val shareText = buildString {
-            appendLine("📚 Study \"$title\" ($subject • $classLevel) on Textbook App!")
+            appendLine("📚 Study \"$title\" ($subject • $classLevel) on Finzo App!")
             appendLine()
-            appendLine("Open directly in Textbook App:")
+            appendLine("Open directly in Finzo:")
             appendLine(deepLink)
             appendLine()
-            appendLine("Web preview / direct link:")
-            appendLine(webLink)
+            appendLine("Web preview / direct link: $webLink")
             appendLine()
-            append("New user? Install Textbook App to read chapters, PDFs & practice tests:")
+            append("Install Finzo Coaching App:")
             appendLine()
             append(playStoreInstallUrl())
         }
-        launchShareChooser(context, "Share Textbook Link", shareText)
+        launchShareChooser(context, "Share Finzo Textbook", shareText)
     }
 
     fun shareMaterialOrPdf(
@@ -49,16 +48,16 @@ object ContentShareHelper {
         val deepLink = "$APP_SCHEME://$APP_HOST/$tabPath/$materialId"
         val webLink = "$WEB_SHARE_BASE/$tabPath/$materialId"
         val shareText = buildString {
-            appendLine("📖 $typeLabel: \"$title\" ($subject)")
-            appendLine("Open this $typeLabel exclusively inside the Textbook App:")
+            appendLine("🎬 $typeLabel: \"$title\" ($subject)")
+            appendLine("Watch & study inside the Finzo App:")
             appendLine(deepLink)
             appendLine()
             appendLine("Direct link: $webLink")
             appendLine()
-            appendLine("Don't have the app? Install Textbook App to read & watch:")
+            appendLine("Install Finzo App:")
             append(playStoreInstallUrl())
         }
-        launchShareChooser(context, "Share $typeLabel Link", shareText)
+        launchShareChooser(context, "Share $typeLabel", shareText)
     }
 
     fun shareLiveClass(context: Context, liveId: String, title: String, subject: String, scheduleLabel: String) {
@@ -67,28 +66,81 @@ object ContentShareHelper {
             appendLine("🔴 Live Class: \"$title\" ($subject)")
             appendLine("Timing: $scheduleLabel")
             appendLine()
-            appendLine("Join via Textbook App:")
+            appendLine("Join via Finzo App:")
             appendLine(deepLink)
             appendLine()
-            appendLine("Install Textbook App to attend live classes & access recordings:")
+            appendLine("Install Finzo App to attend live sessions:")
             append(playStoreInstallUrl())
         }
-        launchShareChooser(context, "Share Live Class Link", shareText)
+        launchShareChooser(context, "Share Live Class", shareText)
     }
 
     fun shareTestSeries(context: Context, assessmentId: String, title: String, subject: String, totalMarks: Long) {
         val deepLink = "$APP_SCHEME://$APP_HOST/test/$assessmentId"
         val shareText = buildString {
-            appendLine("🏆 Group Exam Challenge: \"$title\" ($subject • $totalMarks Marks)")
-            appendLine("Attempt this test & compare your Live Rank, Accuracy & Speed!")
+            appendLine("🏆 Mock Test Challenge: \"$title\" ($subject • $totalMarks Marks)")
+            appendLine("Attempt this virtual exam & compare your Live Rank, Topic Accuracy & Speed!")
             appendLine()
-            appendLine("Open Test in Textbook App:")
+            appendLine("Open Test in Finzo:")
             appendLine(deepLink)
             appendLine()
-            appendLine("Install Textbook App to compete on the Leaderboard:")
+            appendLine("Download Finzo App:")
             append(playStoreInstallUrl())
         }
-        launchShareChooser(context, "Share Test Series Link", shareText)
+        launchShareChooser(context, "Share Mock Test", shareText)
+    }
+
+    fun shareExamResult(
+        context: Context,
+        studentName: String,
+        examTitle: String,
+        scorePercent: Int,
+        correctCount: Int,
+        totalQuestions: Int,
+        rankLabel: String
+    ) {
+        val shareText = buildString {
+            appendLine("🏅 Finzo Evaluation Report — $examTitle")
+            appendLine("Candidate: $studentName")
+            appendLine("Score: $scorePercent% ($correctCount/$totalQuestions Correct) • $rankLabel")
+            appendLine()
+            appendLine("Preparing for CIA, CS, CMA & Board Exams on Finzo App!")
+            append(playStoreInstallUrl())
+        }
+        launchShareChooser(context, "Share Exam Result", shareText)
+    }
+
+    fun shareBlogArticle(
+        context: Context,
+        title: String,
+        category: String,
+        summary: String
+    ) {
+        val shareText = buildString {
+            appendLine("📝 [$category] $title")
+            appendLine()
+            appendLine(summary)
+            appendLine()
+            appendLine("Read the full article & exam checklist on Finzo Coaching App:")
+            append(playStoreInstallUrl())
+        }
+        launchShareChooser(context, "Share Finzo Article", shareText)
+    }
+
+    fun shareSocialPost(
+        context: Context,
+        platform: String,
+        title: String,
+        caption: String,
+        url: String
+    ) {
+        val shareText = buildString {
+            appendLine("✨ Finzo on $platform: $title")
+            appendLine(caption)
+            appendLine()
+            appendLine(url)
+        }
+        launchShareChooser(context, "Share Post", shareText)
     }
 
     private fun launchShareChooser(context: Context, chooserTitle: String, text: String) {

@@ -95,6 +95,7 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 120)) &&
+        (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 1000)) &&
         data.board is string && data.board.size() >= 2 && data.board.size() <= 50 &&
         data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 40 &&
         data.medium is string && isValidMedium(data.medium) &&
@@ -180,9 +181,53 @@ service cloud.firestore {
     function isValidSavedMaterial(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.materialId is string && data.materialId.size() >= 1 && data.materialId.size() <= 128 &&
-        data.itemType is string && data.itemType in ['NOTE', 'VIDEO', 'BOOK'] &&
+        data.itemType is string && data.itemType in ['NOTE', 'VIDEO', 'BOOK', 'COURSE', 'BLOG'] &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
         data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidOrderReceipt(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40 &&
+        data.planTier is string && data.planTier in ['FREE', 'MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY'] &&
+        data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
+        data.amountInr is int && data.amountInr >= 0 && data.amountInr <= 100000 &&
+        data.paymentMethod is string && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 60 &&
+        data.status is string && data.status in ['PAID', 'PENDING', 'REFUNDED'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidSupportFeedback(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.category is string && data.category in ['HELP', 'FEEDBACK', 'BUG', 'COUNSELING'] &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 120 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1500 &&
+        data.status is string && data.status in ['SUBMITTED', 'RESOLVED'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidBlogArticle(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 40 &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 400 &&
+        data.content is string && data.content.size() >= 5 && data.content.size() <= 8000 &&
+        data.author is string && data.author.size() >= 2 && data.author.size() <= 80 &&
+        data.readMinutes is int && data.readMinutes >= 1 && data.readMinutes <= 60 &&
+        data.coverAccentHex is string && data.coverAccentHex.size() >= 7 && data.coverAccentHex.size() <= 9 &&
+        data.published is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBlogComment(data) {
+      return data.blogId is string && data.blogId.size() >= 1 && data.blogId.size() <= 128 &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
         data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -319,7 +364,7 @@ service cloud.firestore {
           'studyMinutesTotal', 'streakDays', 'aiQueriesToday', 'createdAt', 'updatedAt'
         ]) &&
         incoming().keys().hasOnly([
-          'userId', 'displayName', 'email', 'board', 'classLevel', 'medium',
+          'userId', 'displayName', 'email', 'photoUrl', 'board', 'classLevel', 'medium',
           'academicSession', 'subjects', 'onboardingDone', 'planTier',
           'studyMinutesTotal', 'streakDays', 'aiQueriesToday',
           'lastBookId', 'lastChapterId', 'createdAt', 'updatedAt'
@@ -333,7 +378,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt && (
           isAdmin() ||
           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
-            'displayName', 'email', 'board', 'classLevel', 'medium',
+            'displayName', 'email', 'photoUrl', 'board', 'classLevel', 'medium',
             'academicSession', 'subjects', 'onboardingDone', 'planTier',
             'studyMinutesTotal', 'streakDays', 'aiQueriesToday',
             'lastBookId', 'lastChapterId', 'updatedAt'
@@ -513,6 +558,48 @@ service cloud.firestore {
 
         allow update: if false;
         allow delete: if isValidId(materialId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Payment Orders & Invoices Subcollection
+      match /orders/{orderId} {
+        allow get: if isValidId(orderId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isValidId(orderId) &&
+          isOwner(userId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll([
+            'userId', 'orderNumber', 'planTier', 'planName', 'amountInr',
+            'paymentMethod', 'status', 'createdAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'orderNumber', 'planTier', 'planName', 'amountInr',
+            'paymentMethod', 'status', 'createdAt'
+          ]) &&
+          isValidOrderReceipt(incoming());
+
+        allow update: if false;
+        allow delete: if isValidId(orderId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Support Tickets & Feedback Subcollection
+      match /supportTickets/{ticketId} {
+        allow get: if isValidId(ticketId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isValidId(ticketId) &&
+          isOwner(userId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll([
+            'userId', 'userName', 'category', 'rating', 'subject', 'message', 'status', 'createdAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'userName', 'category', 'rating', 'subject', 'message', 'status', 'createdAt'
+          ]) &&
+          isValidSupportFeedback(incoming());
+
+        allow update: if false;
+        allow delete: if isValidId(ticketId) && (isOwner(userId) || isAdmin());
       }
     }
 
@@ -744,6 +831,63 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if isValidId(announcementId) && isEducator();
+    }
+
+    // --- Coaching Blog Articles, Comments & Likes ---
+    match /blogs/{blogId} {
+      allow get: if isSignedIn() && isValidId(blogId) && (existing().published == true || isEducator());
+      allow list: if isSignedIn() && (existing().published == true || isEducator());
+
+      allow create: if isValidId(blogId) &&
+        isEducator() &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().keys().hasAll([
+          'title', 'category', 'summary', 'content', 'author', 'readMinutes',
+          'coverAccentHex', 'published', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'title', 'category', 'summary', 'content', 'author', 'readMinutes',
+          'coverAccentHex', 'published', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidBlogArticle(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(blogId) &&
+        isEducator() &&
+        isValidBlogArticle(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if isValidId(blogId) && isEducator();
+
+      match /comments/{commentId} {
+        allow get, list: if isSignedIn() && isValidId(blogId);
+        allow create: if isValidId(blogId) &&
+          isValidId(commentId) &&
+          isSignedIn() &&
+          incoming().blogId == blogId &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['blogId', 'userId', 'userName', 'text', 'createdAt']) &&
+          incoming().keys().hasOnly(['blogId', 'userId', 'userName', 'text', 'createdAt']) &&
+          isValidBlogComment(incoming());
+        allow update: if false;
+        allow delete: if isValidId(blogId) && isValidId(commentId) &&
+          (isOwner(existing().userId) || isAdmin());
+      }
+
+      match /likes/{uid} {
+        allow get, list: if isSignedIn() && isValidId(blogId);
+        allow create: if isValidId(blogId) &&
+          isValidId(uid) &&
+          isOwner(uid) &&
+          incoming().blogId == blogId &&
+          incoming().userId == uid &&
+          incoming().keys().hasAll(['blogId', 'userId', 'createdAt']) &&
+          incoming().keys().hasOnly(['blogId', 'userId', 'createdAt']) &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+        allow update: if false;
+        allow delete: if isValidId(blogId) && isValidId(uid) && (isOwner(uid) || isAdmin());
+      }
     }
 
     // --- Global Catalog Customization (Editable Subjects, Categories & Hidden Starter Items) ---
