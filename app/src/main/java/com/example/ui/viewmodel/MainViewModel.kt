@@ -54,6 +54,7 @@ class MainViewModel(
 ) : ViewModel() {
 
     val isMainAdmin: Boolean = repository.isCurrentUserBootstrappedAdmin()
+    val currentAdminEmail: String = initialEmail?.trim().orEmpty().ifBlank { "Main Admin" }
 
     private val _coAdminBlocked = MutableStateFlow(false)
     val isCoAdminBlocked: StateFlow<Boolean> = _coAdminBlocked.asStateFlow()
@@ -788,7 +789,7 @@ class MainViewModel(
                 onComplete()
             } else {
                 _statusBanner.value = res.exceptionOrNull()?.localizedMessage
-                    ?: "Only Main Admin (buildolive4@gmail.com) can create Co-Admins."
+                    ?: "Only Main Admins can create Co-Admins."
             }
         }
     }

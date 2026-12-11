@@ -828,5 +828,61 @@ test("Coaching features: blogs, comments, likes, orders, supportTickets, profile
   );
 });
 
+test("Bootstrapped Admin gmsisuccess1@gmail.com has full admin privileges when verified and is denied if unverified", async () => {
+  const gmsiUid = "gmsi_admin_uid";
+  const gmsiDb = testEnv
+    .authenticatedContext(gmsiUid, {
+      email: "GmsiSuccess1@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+  const unverifiedGmsiDb = testEnv
+    .authenticatedContext("gmsi_unverified_uid", {
+      email: "gmsisuccess1@gmail.com",
+      email_verified: false,
+    })
+    .firestore();
+  const now = pastDate(3000);
+
+  const blogPayload = {
+    title: "CIA Part 1 Revision Roadmap",
+    category: "CIA",
+    summary: "Complete 30-day revision plan for CIA Part 1.",
+    content: "Focus on Independence, Governance, and Risk Management domains.",
+    author: "Gmsisuccess Admin",
+    readMinutes: 4,
+    coverAccentHex: "#B37400",
+    published: true,
+    createdBy: gmsiUid,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // Verified gmsisuccess1@gmail.com can publish blogs and manage coAdmins
+  await assertSucceeds(gmsiDb.collection("blogs").doc("blog_gmsi_1").set(blogPayload));
+  await assertSucceeds(
+    gmsiDb.collection("coAdmins").doc("coadmin_faculty_1").set({
+      name: "Faculty Mentor",
+      normalizedName: "faculty_mentor",
+      passwordSalt: "abcdef0123456789abcdef0123456789",
+      proofDigest: "A".repeat(64),
+      active: true,
+      createdBy: gmsiUid,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(gmsiDb.collection("coAdmins").get());
+
+  // Unverified token with same email is strictly denied
+  await assertFails(
+    unverifiedGmsiDb.collection("blogs").doc("blog_unverified").set({
+      ...blogPayload,
+      createdBy: "gmsi_unverified_uid",
+    })
+  );
+  await assertFails(unverifiedGmsiDb.collection("coAdmins").get());
+});
+
 
 

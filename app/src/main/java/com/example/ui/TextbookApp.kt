@@ -930,6 +930,7 @@ private fun AuthenticatedTextbookShell(
                             (isCoAdminBlocked || isCoAdminAccountActive == false || effectiveCoAdminSession == null)
                         AdminPanelScreen(
                             isMainAdmin = mainViewModel.isMainAdmin,
+                            mainAdminEmail = mainViewModel.currentAdminEmail,
                             isAccessBlocked = isBlockedNow,
                             coAdminSession = effectiveCoAdminSession,
                             coAdmins = coAdmins,

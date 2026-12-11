@@ -125,6 +125,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun AdminPanelScreen(
     isMainAdmin: Boolean,
+    mainAdminEmail: String = "buildolive4@gmail.com",
     isAccessBlocked: Boolean,
     coAdminSession: CoAdminSession?,
     coAdmins: List<CoAdminAccount>,
@@ -302,7 +303,7 @@ fun AdminPanelScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (isMainAdmin) "Main Admin • buildolive4@gmail.com"
+                            text = if (isMainAdmin) "Main Admin • $mainAdminEmail"
                             else "Admin • ${coAdminSession?.coAdminName ?: "Active"}",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFFABD02)
@@ -1460,7 +1461,7 @@ private fun CreateCoAdminCard(
                 Column {
                     Text("Create Co-Admin", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        "Only Main Admin (buildolive4@gmail.com) can add or remove Co-Admins",
+                        "Only Main Admins (buildolive4@gmail.com & gmsisuccess1@gmail.com) can add or remove Co-Admins",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

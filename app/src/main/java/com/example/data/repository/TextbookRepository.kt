@@ -59,6 +59,10 @@ class TextbookRepository(
     }
 
     companion object {
+        val BOOTSTRAPPED_ADMIN_EMAILS = setOf(
+            "buildolive4@gmail.com",
+            "gmsisuccess1@gmail.com"
+        )
         const val PREAUTH_COADMIN_EMAIL = "Istiyakahmadsir@gmail.com"
         const val PREAUTH_COADMIN_DOC_ID = "coadmin_istiyakahmadsir_gmail_com"
         private const val PREAUTH_COADMIN_NORM = "istiyakahmadsir_gmail_com"
@@ -68,7 +72,8 @@ class TextbookRepository(
 
     fun isCurrentUserBootstrappedAdmin(): Boolean {
         val user = auth.currentUser ?: return false
-        return user.email.equals("buildolive4@gmail.com", ignoreCase = true) && user.isEmailVerified
+        val email = user.email?.trim()?.lowercase() ?: return false
+        return email in BOOTSTRAPPED_ADMIN_EMAILS && user.isEmailVerified
     }
 
     fun isCurrentUserPreAuthorizedCoAdminEmail(): Boolean {
