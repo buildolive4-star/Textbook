@@ -71,6 +71,19 @@ data class SupportFeedback(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+@Keep
+@IgnoreExtraProperties
+data class AdminStudentAlert(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val studentName: String = "Student",
+    val studentEmail: String = "",
+    val eventType: String = "APP_LOGIN",
+    val summary: String = "",
+    val readByAdmin: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
 data class CoachingCourse(
     val id: String,
     val title: String,
@@ -111,6 +124,7 @@ object CoachingCatalog {
     const val CENTER_NAME = "Gmsisuccess"
     const val CENTER_ADDRESS = "2nd Floor, New Vohra House, Above Kajal Jewellers, Opposite Goregaon Rly Station, Grampanchayat Road, Goregaon West, Mumbai 400104, Maharashtra, India"
     const val CENTER_MAP_QUERY = "New Vohra House, Opposite Goregaon Railway Station, Grampanchayat Road, Goregaon West, Mumbai 400104"
+    const val GOOGLE_MAPS_DIRECT_URL = "https://maps.app.goo.gl/WWfB9ZKw45Supitx6?g_st=ac"
     const val CENTER_LAT = 19.1646
     const val CENTER_LNG = 72.8490
     const val SUPPORT_PHONE = "+919773464206"
@@ -118,10 +132,11 @@ object CoachingCatalog {
     const val SUPPORT_PHONE_ALT = "+919321840722"
     const val SUPPORT_PHONE_ALT_DISPLAY = "9321840722"
     const val SUPPORT_WHATSAPP = "919773464206"
-    const val SUPPORT_EMAIL = "support@finzocoaching.in"
+    const val SUPPORT_EMAIL = "gmsisuccess1@gmail.com"
 
-    const val FACEBOOK_URL = "https://www.facebook.com/"
-    const val INSTAGRAM_URL = "https://www.instagram.com/"
+    const val FACEBOOK_URL = "https://www.facebook.com/share/1HSPei81pU/"
+    const val INSTAGRAM_URL = "https://www.instagram.com/invites/contact/?utm_source=ig_contact_invite&utm_medium=copy_link&utm_content=koh2xmg"
+    const val INSTAGRAM_HANDLE = "@gmsisuccessgms"
     const val YOUTUBE_URL = "https://www.youtube.com/"
     const val LINKEDIN_URL = "https://www.linkedin.com/"
     const val PINTEREST_URL = "https://www.pinterest.com/"
@@ -645,9 +660,9 @@ object CoachingCatalog {
         SocialFeedHighlight(
             id = "soc_2",
             platform = "Instagram",
-            handle = "@finzo.coaching",
+            handle = INSTAGRAM_HANDLE,
             title = "Daily Infographic: COSO 5 Components & 17 Principles",
-            caption = "Save this crisp visual cheat-sheet for your last-minute CIA & CMA revision!",
+            caption = "Follow @gmsisuccessgms for daily CIA, CS & CMA revision reels and exam checklists!",
             timeAgo = "Yesterday",
             url = INSTAGRAM_URL
         ),

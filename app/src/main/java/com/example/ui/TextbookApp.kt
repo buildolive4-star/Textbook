@@ -399,7 +399,7 @@ private fun AuthenticatedTextbookShell(
     )
 
     val coachingViewModel: CoachingViewModel = viewModel(
-        key = "coaching_$currentUserId",
+        key = "coaching_${currentUserId}_${mainViewModel.isMainAdmin}",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
@@ -407,7 +407,8 @@ private fun AuthenticatedTextbookShell(
                 val db = FirebaseFirestore.getInstance(databaseId)
                 CoachingViewModel(
                     repository = CoachingRepository(db),
-                    currentUserId = currentUserId
+                    currentUserId = currentUserId,
+                    isMainAdmin = mainViewModel.isMainAdmin
                 )
             }
         }
@@ -440,6 +441,8 @@ private fun AuthenticatedTextbookShell(
     val selectedBlogComments by coachingViewModel.selectedBlogComments.collectAsStateWithLifecycle()
     val selectedBlogLikes by coachingViewModel.selectedBlogLikes.collectAsStateWithLifecycle()
     val orders by coachingViewModel.orders.collectAsStateWithLifecycle()
+    val allStudents by coachingViewModel.allStudents.collectAsStateWithLifecycle()
+    val adminAlerts by coachingViewModel.adminAlerts.collectAsStateWithLifecycle()
     val coachingNotice by coachingViewModel.actionNotice.collectAsStateWithLifecycle()
 
     val isOnline by rememberIsOnline()
@@ -630,6 +633,12 @@ private fun AuthenticatedTextbookShell(
                 }
                 navigateTopLevel(Routes.PRACTICE)
             }
+            "blog", "article" -> {
+                if (!targetId.isNullOrBlank()) {
+                    coachingViewModel.selectBlog(targetId)
+                }
+                navigateTopLevel(Routes.BLOG)
+            }
         }
         onDeepLinkConsumed()
     }
@@ -811,6 +820,13 @@ private fun AuthenticatedTextbookShell(
                                         durationSeconds = secs,
                                         weakTopics = weak
                                     )
+                                    val sName = profile?.displayName ?: displayName
+                                    coachingViewModel.logStudentActivityEvent(
+                                        studentName = sName,
+                                        studentEmail = profile?.email ?: email.orEmpty(),
+                                        eventType = "EXAM_SUBMITTED",
+                                        summary = "$sName scored $pct% ($correct/${assessment.questions.size}) in ${assessment.title}"
+                                    )
                                 }
                             )
                         }
@@ -939,6 +955,9 @@ private fun AuthenticatedTextbookShell(
                             allStudyMaterials = studyMaterials,
                             textbooks = textbooks,
                             assessments = assessments,
+                            students = allStudents,
+                            adminAlerts = adminAlerts,
+                            blogs = blogs,
                             activeSubjects = activeSubjects,
                             activeCategories = activeCategories,
                             onBackToUserPanel = {
@@ -994,6 +1013,18 @@ private fun AuthenticatedTextbookShell(
                             onPublishAnnouncement = { t, b, cat, aud, done ->
                                 mainViewModel.publishAnnouncement(t, b, cat, aud, done)
                             },
+                            onPublishFullAssessment = { t, s, cls, m, cat, dur, instr, qs, done ->
+                                mainViewModel.publishFullAssessment(t, s, cls, m, cat, dur, instr, qs, done)
+                            },
+                            onPublishBlog = { t, cat, sum, body, authName, mins, done ->
+                                coachingViewModel.publishBlogArticle(t, cat, sum, body, authName, mins, done)
+                            },
+                            onUpdateBlog = { id, t, cat, sum, body, authName, mins, done ->
+                                coachingViewModel.updateBlogArticle(id, t, cat, sum, body, authName, mins, done)
+                            },
+                            onDeleteBlog = { id -> coachingViewModel.deleteBlogArticle(id) },
+                            onMarkAlertRead = { id -> coachingViewModel.markAdminAlertRead(id) },
+                            onMarkAllAlertsRead = { coachingViewModel.markAllAdminAlertsRead(adminAlerts) },
                             onSaveSubjects = { list -> mainViewModel.saveCatalogSubjects(list) },
                             onSaveCategories = { list -> mainViewModel.saveCatalogCategories(list) },
                             onSyncCatalogToCloud = { mainViewModel.syncStarterCurriculumToCloud() }

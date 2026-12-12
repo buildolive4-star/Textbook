@@ -113,9 +113,21 @@ fun BlogScreen(
             onShare = {
                 ContentShareHelper.shareBlogArticle(
                     context = context,
+                    blogId = activeArticle.id,
                     title = activeArticle.title,
                     category = activeArticle.category,
-                    summary = activeArticle.summary
+                    summary = activeArticle.summary,
+                    contentPreview = activeArticle.content
+                )
+            },
+            onShareToFacebook = {
+                ContentShareHelper.shareBlogToFacebook(
+                    context = context,
+                    blogId = activeArticle.id,
+                    title = activeArticle.title,
+                    category = activeArticle.category,
+                    summary = activeArticle.summary,
+                    contentPreview = activeArticle.content
                 )
             },
             onAddComment = { text -> onAddComment(activeArticle.id, currentUserName, text) },
@@ -303,9 +315,11 @@ fun BlogScreen(
                                             onClick = {
                                                 ContentShareHelper.shareBlogArticle(
                                                     context = context,
+                                                    blogId = article.id,
                                                     title = article.title,
                                                     category = article.category,
-                                                    summary = article.summary
+                                                    summary = article.summary,
+                                                    contentPreview = article.content
                                                 )
                                             }
                                         ) {
@@ -335,6 +349,7 @@ private fun BlogArticleReaderView(
     onToggleLike: () -> Unit,
     onToggleBookmark: () -> Unit,
     onShare: () -> Unit,
+    onShareToFacebook: () -> Unit,
     onAddComment: (String) -> Unit,
     onDeleteComment: (String) -> Unit
 ) {
@@ -419,34 +434,48 @@ private fun BlogArticleReaderView(
                 }
             }
 
-            // Like & Share Action Bar
+            // Like, Share & Post to Facebook Action Bar
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onToggleLike,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).testTag("blog_like_button")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                            contentDescription = "Like article",
-                            tint = if (isLiked) ErrorRed else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isLiked) "Liked ($likesCount)" else "Like ($likesCount)", fontWeight = FontWeight.Bold)
+                        OutlinedButton(
+                            onClick = onToggleLike,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f).testTag("blog_like_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                contentDescription = "Like article",
+                                tint = if (isLiked) ErrorRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (isLiked) "Liked ($likesCount)" else "Like ($likesCount)", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = onShare,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f).testTag("blog_share_button")
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Share", fontWeight = FontWeight.Bold)
+                        }
                     }
                     OutlinedButton(
-                        onClick = onShare,
+                        onClick = onShareToFacebook,
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).testTag("blog_share_button")
+                        border = BorderStroke(1.dp, Color(0xFF1877F2)),
+                        modifier = Modifier.fillMaxWidth().testTag("blog_share_facebook_button")
                     ) {
-                        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Share", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "f  Post Article & Link on Facebook",
+                            color = Color(0xFF1877F2),
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

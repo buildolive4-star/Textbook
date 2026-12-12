@@ -112,19 +112,98 @@ object ContentShareHelper {
 
     fun shareBlogArticle(
         context: Context,
+        blogId: String,
         title: String,
         category: String,
-        summary: String
+        summary: String,
+        contentPreview: String = ""
     ) {
-        val shareText = buildString {
+        val shareText = buildBlogShareText(blogId, title, category, summary, contentPreview)
+        launchShareChooser(context, "Share Blog Article", shareText)
+    }
+
+    fun shareBlogToFacebook(
+        context: Context,
+        blogId: String,
+        title: String,
+        category: String,
+        summary: String,
+        contentPreview: String = ""
+    ) {
+        val shareText = buildBlogShareText(blogId, title, category, summary, contentPreview)
+        // Copy ready-to-paste caption to clipboard because Facebook's share dialog sometimes ignores prefilled text
+        try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Finzo Blog Post", shareText))
+            android.widget.Toast.makeText(
+                context,
+                "Blog post & link copied! Paste directly into your Facebook post.",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        } catch (_: Exception) {
+        }
+        val fbIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            `package` = "com.facebook.katana"
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        try {
+            context.startActivity(fbIntent)
+        } catch (_: Exception) {
+            launchShareChooser(context, "Share Blog to Facebook", shareText)
+        }
+    }
+
+    fun shareBlogToWhatsApp(
+        context: Context,
+        blogId: String,
+        title: String,
+        category: String,
+        summary: String,
+        contentPreview: String = ""
+    ) {
+        val shareText = buildBlogShareText(blogId, title, category, summary, contentPreview)
+        val waIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            `package` = "com.whatsapp"
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        try {
+            context.startActivity(waIntent)
+        } catch (_: Exception) {
+            launchShareChooser(context, "Share Blog on WhatsApp", shareText)
+        }
+    }
+
+    private fun buildBlogShareText(
+        blogId: String,
+        title: String,
+        category: String,
+        summary: String,
+        contentPreview: String
+    ): String {
+        val safeId = blogId.ifBlank { "blog_how_to_attempt_cia_mcq" }
+        val deepLink = "$APP_SCHEME://$APP_HOST/blog/$safeId"
+        val webLink = "$WEB_SHARE_BASE/blog/$safeId"
+        val preview = contentPreview.trim().take(360)
+        return buildString {
             appendLine("📝 [$category] $title")
             appendLine()
             appendLine(summary)
+            if (preview.isNotBlank()) {
+                appendLine()
+                appendLine(preview + if (contentPreview.trim().length > 360) "..." else "")
+            }
             appendLine()
-            appendLine("Read the full article & exam checklist on Finzo Coaching App:")
-            append(playStoreInstallUrl())
+            appendLine("📲 Open full article directly in Finzo App:")
+            appendLine(webLink)
+            appendLine("Direct App Link: $deepLink")
+            appendLine()
+            appendLine("🏛️ Gmsisuccess Coaching (Goregaon West, Mumbai)")
+            appendLine("📞 9773464206 / 9321840722")
+            append("🌐 Facebook: https://www.facebook.com/share/1HSPei81pU/")
         }
-        launchShareChooser(context, "Share Finzo Article", shareText)
     }
 
     fun shareSocialPost(
@@ -135,7 +214,7 @@ object ContentShareHelper {
         url: String
     ) {
         val shareText = buildString {
-            appendLine("✨ Finzo on $platform: $title")
+            appendLine("✨ Gmsisuccess / Finzo on $platform: $title")
             appendLine(caption)
             appendLine()
             appendLine(url)

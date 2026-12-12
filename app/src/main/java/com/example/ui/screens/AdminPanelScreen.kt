@@ -103,13 +103,17 @@ import coil.compose.AsyncImage
 import com.example.data.cloudinary.CloudinaryMediaType
 import com.example.data.cloudinary.CloudinaryService
 import com.example.data.firebase.CoAdminSecurity
+import com.example.data.model.AdminStudentAlert
 import com.example.data.model.Assessment
+import com.example.data.model.BlogArticle
 import com.example.data.model.CoAdminAccount
 import com.example.data.model.CoAdminSession
 import com.example.data.model.CurriculumCatalog
 import com.example.data.model.LiveClass
+import com.example.data.model.QuestionItem
 import com.example.data.model.StudyMaterial
 import com.example.data.model.Textbook
+import com.example.data.model.UserProfile
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldSecondary
@@ -134,6 +138,9 @@ fun AdminPanelScreen(
     allStudyMaterials: List<StudyMaterial>,
     textbooks: List<Textbook>,
     assessments: List<Assessment>,
+    students: List<UserProfile> = emptyList(),
+    adminAlerts: List<AdminStudentAlert> = emptyList(),
+    blogs: List<BlogArticle> = emptyList(),
     activeSubjects: List<String>,
     activeCategories: List<String>,
     onBackToUserPanel: () -> Unit,
@@ -191,6 +198,21 @@ fun AdminPanelScreen(
     onPublishAnnouncement: (
         title: String, body: String, category: String, audience: String, onDone: () -> Unit
     ) -> Unit,
+    onPublishFullAssessment: (
+        title: String, subject: String, classLevel: String, mode: String, category: String,
+        durationMinutes: Int, instructions: String, questions: List<QuestionItem>, onDone: () -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onPublishBlog: (
+        title: String, category: String, summary: String, content: String,
+        author: String, readMinutes: Int, onDone: () -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onUpdateBlog: (
+        blogId: String, title: String, category: String, summary: String, content: String,
+        author: String, readMinutes: Int, onDone: () -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onDeleteBlog: (blogId: String) -> Unit = {},
+    onMarkAlertRead: (alertId: String) -> Unit = {},
+    onMarkAllAlertsRead: () -> Unit = {},
     onSaveSubjects: (List<String>) -> Unit,
     onSaveCategories: (List<String>) -> Unit,
     onSyncCatalogToCloud: () -> Unit
@@ -268,18 +290,25 @@ fun AdminPanelScreen(
     val savedUploadPreset by ThemePreferences.observeCloudinaryUploadPreset(context)
         .collectAsStateWithLifecycle(initialValue = ThemePreferences.DEFAULT_CLOUDINARY_UPLOAD_PRESET)
 
-    val tabs = remember(isMainAdmin) {
+    val unreadAlertsCount = remember(adminAlerts) { adminAlerts.count { !it.readByAdmin } }
+
+    val tabs = remember(isMainAdmin, unreadAlertsCount) {
         buildList {
+            if (isMainAdmin) {
+                add(if (unreadAlertsCount > 0) "Students ($unreadAlertsCount new)" else "Students & Alerts")
+            }
+            add("Blogs & Facebook")
+            add("Word/AI Mock Tests")
             add("Cloudinary Media")
             add("Live (Zoom)")
             add("Textbooks")
-            add("PDFs, Notes & Quiz")
             add("Edit All / Subjects")
             if (isMainAdmin) add("Co-Admins")
         }
     }
     var selectedTab by remember { mutableIntStateOf(0) }
     val safeTab = selectedTab.coerceIn(0, tabs.lastIndex)
+    val selectedTabName = tabs[safeTab]
 
     var editingLive by remember { mutableStateOf<LiveClass?>(null) }
     var editingMaterial by remember { mutableStateOf<StudyMaterial?>(null) }
@@ -348,14 +377,15 @@ fun AdminPanelScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AdminStatChip("Lectures", "${videoLectures.size}", ElectricCyan, Modifier.weight(1f))
-                    AdminStatChip("Live", "${liveClasses.size}", VividCoral, Modifier.weight(1f))
-                    AdminStatChip("Books", "${textbooks.size}", EmeraldSecondary, Modifier.weight(1f))
                     if (isMainAdmin) {
-                        AdminStatChip("Co-Admins", "${coAdmins.size}", AmberAccent, Modifier.weight(1f))
+                        AdminStatChip("Students", "${students.size}", ElectricCyan, Modifier.weight(1f))
+                        AdminStatChip("New Alerts", "$unreadAlertsCount", VividCoral, Modifier.weight(1f))
                     } else {
-                        AdminStatChip("Tests", "${assessments.size}", AmberAccent, Modifier.weight(1f))
+                        AdminStatChip("Lectures", "${videoLectures.size}", ElectricCyan, Modifier.weight(1f))
+                        AdminStatChip("Live", "${liveClasses.size}", VividCoral, Modifier.weight(1f))
                     }
+                    AdminStatChip("Blogs", "${blogs.size}", EmeraldSecondary, Modifier.weight(1f))
+                    AdminStatChip("Tests", "${assessments.size}", AmberAccent, Modifier.weight(1f))
                 }
             }
 
@@ -379,8 +409,50 @@ fun AdminPanelScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                when (safeTab) {
-                    0 -> {
+                when {
+                    selectedTabName.startsWith("Students") -> {
+                        item {
+                            AdminStudentsAndAlertsSection(
+                                students = students,
+                                alerts = adminAlerts,
+                                onMarkAlertRead = onMarkAlertRead,
+                                onMarkAllAlertsRead = onMarkAllAlertsRead
+                            )
+                        }
+                    }
+
+                    selectedTabName == "Blogs & Facebook" -> {
+                        item {
+                            AdminBlogsManagerSection(
+                                blogs = blogs,
+                                defaultAuthor = if (isMainAdmin) "Gmsisuccess Faculty" else coAdminSession?.coAdminName ?: "Faculty",
+                                onPublishBlog = onPublishBlog,
+                                onUpdateBlog = onUpdateBlog,
+                                onDeleteBlog = onDeleteBlog
+                            )
+                        }
+                    }
+
+                    selectedTabName == "Word/AI Mock Tests" -> {
+                        item {
+                            AdminWordMcqImporterCard(
+                                subjects = activeSubjects,
+                                onPublishFullAssessment = onPublishFullAssessment
+                            )
+                        }
+                        item {
+                            AdminNotesQuizAlertSection(
+                                cloudName = savedCloudName,
+                                uploadPreset = savedUploadPreset,
+                                subjects = activeSubjects,
+                                onPublishMaterial = onPublishStudyMaterial,
+                                onPublishAssessment = onPublishAssessment,
+                                onPublishAnnouncement = onPublishAnnouncement
+                            )
+                        }
+                    }
+
+                    selectedTabName == "Cloudinary Media" -> {
                         item {
                             CloudinaryConfigCard(
                                 currentCloudName = savedCloudName,
@@ -522,11 +594,11 @@ fun AdminPanelScreen(
                         }
                     }
 
-                    1 -> {
+                    selectedTabName == "Live (Zoom)" -> {
                         item {
                             ZoomLiveClassForm(
                                 subjects = activeSubjects,
-                                defaultTeacher = if (isMainAdmin) "Main Admin" else coAdminSession?.coAdminName ?: "Faculty",
+                                defaultTeacher = if (isMainAdmin) "Gmsisuccess Admin" else coAdminSession?.coAdminName ?: "Faculty",
                                 onPublish = onPublishLiveClass
                             )
                         }
@@ -550,7 +622,7 @@ fun AdminPanelScreen(
                         }
                     }
 
-                    2 -> {
+                    selectedTabName == "Textbooks" -> {
                         item {
                             Card(
                                 shape = RoundedCornerShape(18.dp),
@@ -565,7 +637,7 @@ fun AdminPanelScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text("Sync Starter Books", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                        Text("Push built-in CBSE textbooks & chapters to Firestore", style = MaterialTheme.typography.bodySmall)
+                                        Text("Push built-in textbooks & chapters to Firestore", style = MaterialTheme.typography.bodySmall)
                                     }
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Button(
@@ -591,20 +663,7 @@ fun AdminPanelScreen(
                         }
                     }
 
-                    3 -> {
-                        item {
-                            AdminNotesQuizAlertSection(
-                                cloudName = savedCloudName,
-                                uploadPreset = savedUploadPreset,
-                                subjects = activeSubjects,
-                                onPublishMaterial = onPublishStudyMaterial,
-                                onPublishAssessment = onPublishAssessment,
-                                onPublishAnnouncement = onPublishAnnouncement
-                            )
-                        }
-                    }
-
-                    4 -> {
+                    selectedTabName == "Edit All / Subjects" -> {
                         item {
                             AdminCatalogManagerSection(
                                 activeSubjects = activeSubjects,
@@ -624,7 +683,7 @@ fun AdminPanelScreen(
                         }
                     }
 
-                    5 -> {
+                    selectedTabName == "Co-Admins" -> {
                         if (isMainAdmin) {
                             item {
                                 CreateCoAdminCard(onCreateCoAdmin = onCreateCoAdmin)

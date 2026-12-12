@@ -285,18 +285,7 @@ fun ConnectHubScreen(
                         // Get Directions + Call (both numbers) + WhatsApp
                         Button(
                             onClick = {
-                                val geoUri = Uri.parse(
-                                    "geo:${CoachingCatalog.CENTER_LAT},${CoachingCatalog.CENTER_LNG}?q=${Uri.encode(CoachingCatalog.CENTER_MAP_QUERY)}"
-                                )
-                                val mapIntent = Intent(Intent.ACTION_VIEW, geoUri)
-                                try {
-                                    context.startActivity(mapIntent)
-                                } catch (_: Exception) {
-                                    openExternalUrl(
-                                        context,
-                                        "https://www.google.com/maps/search/?api=1&query=${Uri.encode(CoachingCatalog.CENTER_MAP_QUERY)}"
-                                    )
-                                }
+                                openExternalUrl(context, CoachingCatalog.GOOGLE_MAPS_DIRECT_URL)
                             },
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = FinzoYellow, contentColor = FinzoCharcoal),

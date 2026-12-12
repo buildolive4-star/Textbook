@@ -884,5 +884,82 @@ test("Bootstrapped Admin gmsisuccess1@gmail.com has full admin privileges when v
   await assertFails(unverifiedGmsiDb.collection("coAdmins").get());
 });
 
+test("Student login telemetry and adminAlerts: students log own access, cannot read alerts; Main Admin lists students & marks alerts read", async () => {
+  const dbA = testEnv.authenticatedContext(STUDENT_A).firestore();
+  const dbB = testEnv.authenticatedContext(STUDENT_B).firestore();
+  const gmsiAdminDb = testEnv
+    .authenticatedContext("gmsi_admin_uid", {
+      email: "gmsisuccess1@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+  const now = pastDate(3000);
+
+  // Student creates profile with lastActiveAt & loginCount
+  await assertSucceeds(
+    dbA.collection("users").doc(STUDENT_A).set({
+      userId: STUDENT_A,
+      displayName: "Rohan Mehta",
+      email: "rohan@gmail.com",
+      board: "CIA / Professional",
+      classLevel: "CIA Part 1 & 2",
+      medium: "English",
+      academicSession: "2026-27",
+      subjects: ["CIA Part 1"],
+      onboardingDone: false,
+      planTier: "FREE",
+      studyMinutesTotal: 0,
+      streakDays: 1,
+      aiQueriesToday: 0,
+      lastActiveAt: now,
+      loginCount: 1,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Student updates own lastActiveAt & loginCount on reopen
+  await assertSucceeds(
+    dbA.collection("users").doc(STUDENT_A).update({
+      lastActiveAt: pastDate(1000),
+      loginCount: 2,
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Student logs own NEW_STUDENT alert to adminAlerts
+  await assertSucceeds(
+    dbA.collection("adminAlerts").doc("alt_1").set({
+      userId: STUDENT_A,
+      studentName: "Rohan Mehta",
+      studentEmail: "rohan@gmail.com",
+      eventType: "NEW_STUDENT",
+      summary: "Rohan Mehta joined Finzo App for the first time!",
+      readByAdmin: false,
+      createdAt: now,
+    })
+  );
+
+  // Spoofing another user's alert or reading adminAlerts as student is DENIED
+  await assertFails(
+    dbB.collection("adminAlerts").doc("alt_spoof").set({
+      userId: STUDENT_A,
+      studentName: "Spoof",
+      studentEmail: "spoof@gmail.com",
+      eventType: "APP_LOGIN",
+      summary: "Spoofed",
+      readByAdmin: false,
+      createdAt: now,
+    })
+  );
+  await assertFails(dbA.collection("adminAlerts").get());
+  await assertFails(dbA.collection("adminAlerts").doc("alt_1").update({ readByAdmin: true }));
+
+  // Main Admin (gmsisuccess1@gmail.com) can list ALL students, list adminAlerts, and mark alerts read
+  await assertSucceeds(gmsiAdminDb.collection("users").get());
+  await assertSucceeds(gmsiAdminDb.collection("adminAlerts").get());
+  await assertSucceeds(gmsiAdminDb.collection("adminAlerts").doc("alt_1").update({ readByAdmin: true }));
+});
+
 
 

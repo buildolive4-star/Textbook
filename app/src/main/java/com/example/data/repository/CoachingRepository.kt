@@ -2,11 +2,13 @@ package com.example.data.repository
 
 import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
+import com.example.data.model.AdminStudentAlert
 import com.example.data.model.BlogArticle
 import com.example.data.model.BlogComment
 import com.example.data.model.CoachingCatalog
 import com.example.data.model.OrderReceipt
 import com.example.data.model.SupportFeedback
+import com.example.data.model.UserProfile
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -98,6 +100,123 @@ class CoachingRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateBlogArticle(
+        blogId: String,
+        title: String,
+        category: String,
+        summary: String,
+        content: String,
+        author: String,
+        readMinutes: Int
+    ): Result<Unit> {
+        val path = "blogs/$blogId"
+        return try {
+            requireUserId()
+            val updates = mapOf(
+                "title" to title.trim().take(140),
+                "category" to category.trim().ifBlank { "CIA" }.take(40),
+                "summary" to summary.trim().take(400),
+                "content" to content.trim().take(8000),
+                "author" to author.trim().ifBlank { "Gmsisuccess Faculty" }.take(80),
+                "readMinutes" to readMinutes.coerceIn(1, 60).toLong(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("blogs").document(blogId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteBlogArticle(blogId: String): Result<Unit> {
+        val path = "blogs/$blogId"
+        return try {
+            requireUserId()
+            db.collection("blogs").document(blogId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Admin Student Directory & Live Intimation Alerts ---
+
+    fun observeAllStudents(adminUid: String): Flow<List<UserProfile>> = flow {
+        val path = "users"
+        emitAll(
+            db.collection("users")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.lastActiveAt?.seconds ?: it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                }
+                .logErrors(adminUid, OperationType.LIST, path)
+        )
+    }
+
+    fun observeAdminAlerts(adminUid: String): Flow<List<AdminStudentAlert>> = flow {
+        val path = "adminAlerts"
+        emitAll(
+            db.collection("adminAlerts")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(AdminStudentAlert::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logErrors(adminUid, OperationType.LIST, path)
+        )
+    }
+
+    suspend fun logStudentActivity(
+        studentName: String,
+        studentEmail: String,
+        eventType: String,
+        summary: String
+    ): Result<Unit> {
+        var path = "adminAlerts"
+        return try {
+            val uid = requireUserId()
+            val alertId = "alt_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+            path = "adminAlerts/$alertId"
+            val payload = mapOf(
+                "userId" to uid,
+                "studentName" to studentName.trim().ifBlank { "Student" }.take(80),
+                "studentEmail" to studentEmail.trim().take(120),
+                "eventType" to eventType,
+                "summary" to summary.trim().take(240),
+                "readByAdmin" to false,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("adminAlerts").document(alertId).set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markAdminAlertRead(alertId: String): Result<Unit> {
+        val path = "adminAlerts/$alertId"
+        return try {
+            requireUserId()
+            db.collection("adminAlerts").document(alertId).update("readByAdmin", true).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -273,6 +392,16 @@ class CoachingRepository(
             )
             db.collection("users").document(uid).collection("supportTickets").document(ticketId)
                 .set(payload).await()
+            try {
+                val email = auth.currentUser?.email.orEmpty()
+                logStudentActivity(
+                    studentName = userName,
+                    studentEmail = email,
+                    eventType = "SUPPORT_QUERY",
+                    summary = "${userName.trim().ifBlank { "Student" }} sent a $category: ${subject.trim().take(80)}"
+                )
+            } catch (_: Exception) {
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

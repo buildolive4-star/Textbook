@@ -108,6 +108,8 @@ service cloud.firestore {
         data.aiQueriesToday is int && data.aiQueriesToday >= 0 && data.aiQueriesToday <= 10000 &&
         (!('lastBookId' in data) || data.lastBookId == null || (data.lastBookId is string && data.lastBookId.size() <= 128)) &&
         (!('lastChapterId' in data) || data.lastChapterId == null || (data.lastChapterId is string && data.lastChapterId.size() <= 128)) &&
+        (!('lastActiveAt' in data) || data.lastActiveAt == null || (data.lastActiveAt is timestamp && data.lastActiveAt <= request.time)) &&
+        (!('loginCount' in data) || (data.loginCount is int && data.loginCount >= 0 && data.loginCount <= 1000000)) &&
         data.createdAt is timestamp && data.createdAt <= request.time &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -367,7 +369,7 @@ service cloud.firestore {
           'userId', 'displayName', 'email', 'photoUrl', 'board', 'classLevel', 'medium',
           'academicSession', 'subjects', 'onboardingDone', 'planTier',
           'studyMinutesTotal', 'streakDays', 'aiQueriesToday',
-          'lastBookId', 'lastChapterId', 'createdAt', 'updatedAt'
+          'lastBookId', 'lastChapterId', 'lastActiveAt', 'loginCount', 'createdAt', 'updatedAt'
         ]) &&
         isValidUserProfile(incoming());
 
@@ -381,7 +383,7 @@ service cloud.firestore {
             'displayName', 'email', 'photoUrl', 'board', 'classLevel', 'medium',
             'academicSession', 'subjects', 'onboardingDone', 'planTier',
             'studyMinutesTotal', 'streakDays', 'aiQueriesToday',
-            'lastBookId', 'lastChapterId', 'updatedAt'
+            'lastBookId', 'lastChapterId', 'lastActiveAt', 'loginCount', 'updatedAt'
           ]))
         );
 
@@ -999,6 +1001,33 @@ service cloud.firestore {
         get(/databases/$(database)/documents/coAdmins/$(incoming().coAdminId)).data.active == true &&
         hashing.sha256(incoming().authProof).toHexString() == get(/databases/$(database)/documents/coAdmins/$(incoming().coAdminId)).data.proofDigest;
       allow delete: if isValidId(uid) && (isOwner(uid) || isBootstrappedAdmin());
+    }
+
+    // --- Real-Time Admin Student Activity Alerts (Student logs own access/events; Admins read & mark read) ---
+    match /adminAlerts/{alertId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(alertId) &&
+        isSignedIn() &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll([
+          'userId', 'studentName', 'studentEmail', 'eventType', 'summary', 'readByAdmin', 'createdAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'studentName', 'studentEmail', 'eventType', 'summary', 'readByAdmin', 'createdAt'
+        ]) &&
+        incoming().studentName is string && incoming().studentName.size() >= 1 && incoming().studentName.size() <= 80 &&
+        incoming().studentEmail is string && incoming().studentEmail.size() <= 120 &&
+        incoming().eventType is string && incoming().eventType in ['NEW_STUDENT', 'APP_LOGIN', 'EXAM_SUBMITTED', 'SUPPORT_QUERY', 'PLAN_UPGRADE'] &&
+        incoming().summary is string && incoming().summary.size() >= 1 && incoming().summary.size() <= 240 &&
+        incoming().readByAdmin == false &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update: if isValidId(alertId) &&
+        isAdmin() &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['readByAdmin']) &&
+        incoming().readByAdmin is bool;
+      allow delete: if isValidId(alertId) && isAdmin();
     }
   }
 }

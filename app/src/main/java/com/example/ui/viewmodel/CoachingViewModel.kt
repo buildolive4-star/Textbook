@@ -3,10 +3,12 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.AdminStudentAlert
 import com.example.data.model.BlogArticle
 import com.example.data.model.BlogComment
 import com.example.data.model.CoachingCatalog
 import com.example.data.model.OrderReceipt
+import com.example.data.model.UserProfile
 import com.example.data.repository.CoachingRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -27,7 +29,8 @@ private const val COACHING_STOP_MS = 5000L
 @OptIn(ExperimentalCoroutinesApi::class)
 class CoachingViewModel(
     private val repository: CoachingRepository,
-    val currentUserId: String
+    val currentUserId: String,
+    private val isMainAdmin: Boolean = false
 ) : ViewModel() {
 
     private val _selectedBlogId = MutableStateFlow<String?>(null)
@@ -86,6 +89,30 @@ class CoachingViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(COACHING_STOP_MS), emptyList())
 
+    val allStudents: StateFlow<List<UserProfile>> = if (isMainAdmin) {
+        repository.observeAllStudents(currentUserId)
+            .catch { error ->
+                if (error is CancellationException && error.cause !is FirebaseFirestoreException) throw error
+                Log.w(COACHING_VM_TAG, "All students error", error)
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(COACHING_STOP_MS), emptyList())
+    } else {
+        MutableStateFlow(emptyList())
+    }
+
+    val adminAlerts: StateFlow<List<AdminStudentAlert>> = if (isMainAdmin) {
+        repository.observeAdminAlerts(currentUserId)
+            .catch { error ->
+                if (error is CancellationException && error.cause !is FirebaseFirestoreException) throw error
+                Log.w(COACHING_VM_TAG, "Admin alerts error", error)
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(COACHING_STOP_MS), emptyList())
+    } else {
+        MutableStateFlow(emptyList())
+    }
+
     fun selectBlog(blogId: String?) {
         _selectedBlogId.value = blogId
     }
@@ -129,15 +156,76 @@ class CoachingViewModel(
         summary: String,
         content: String,
         author: String,
-        readMinutes: Int
+        readMinutes: Int,
+        onComplete: () -> Unit = {}
     ) {
         viewModelScope.launch {
             val result = repository.publishBlogArticle(title, category, summary, content, author, readMinutes)
-            _actionNotice.value = if (result.isSuccess) {
-                "Blog article published!"
+            if (result.isSuccess) {
+                _actionNotice.value = "Blog article published live to Finzo!"
+                onComplete()
             } else {
-                "Failed to publish blog article."
+                _actionNotice.value = result.exceptionOrNull()?.localizedMessage ?: "Failed to publish blog article."
             }
+        }
+    }
+
+    fun updateBlogArticle(
+        blogId: String,
+        title: String,
+        category: String,
+        summary: String,
+        content: String,
+        author: String,
+        readMinutes: Int,
+        onComplete: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val result = repository.updateBlogArticle(blogId, title, category, summary, content, author, readMinutes)
+            if (result.isSuccess) {
+                _actionNotice.value = "Blog article updated!"
+                onComplete()
+            } else {
+                _actionNotice.value = result.exceptionOrNull()?.localizedMessage ?: "Failed to update blog article."
+            }
+        }
+    }
+
+    fun deleteBlogArticle(blogId: String) {
+        viewModelScope.launch {
+            val result = repository.deleteBlogArticle(blogId)
+            _actionNotice.value = if (result.isSuccess) {
+                "Blog article deleted."
+            } else {
+                result.exceptionOrNull()?.localizedMessage ?: "Could not delete starter/blog article."
+            }
+        }
+    }
+
+    fun markAdminAlertRead(alertId: String) {
+        viewModelScope.launch {
+            repository.markAdminAlertRead(alertId)
+        }
+    }
+
+    fun markAllAdminAlertsRead(alerts: List<AdminStudentAlert>) {
+        viewModelScope.launch {
+            alerts.filter { !it.readByAdmin }.forEach { alert ->
+                repository.markAdminAlertRead(alert.id)
+            }
+            _actionNotice.value = "All student notifications marked as read."
+        }
+    }
+
+    fun logStudentActivityEvent(
+        studentName: String,
+        studentEmail: String,
+        eventType: String,
+        summary: String
+    ) {
+        if (isMainAdmin) return
+        viewModelScope.launch {
+            repository.logStudentActivity(studentName, studentEmail, eventType, summary)
         }
     }
 

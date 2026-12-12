@@ -32,6 +32,8 @@ data class UserProfile(
     val aiQueriesToday: Long = 0L,
     val lastBookId: String? = null,
     val lastChapterId: String? = null,
+    val lastActiveAt: Timestamp? = null,
+    val loginCount: Long = 1L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

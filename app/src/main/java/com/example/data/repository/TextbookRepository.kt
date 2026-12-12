@@ -116,26 +116,61 @@ class TextbookRepository(
         return try {
             val docRef = db.collection("users").document(uid)
             val existing = docRef.get().await()
+            val safeName = displayName.trim().ifBlank { "Student" }.take(80)
+            val safeEmail = email?.trim().orEmpty().take(120)
             if (!existing.exists()) {
-                val safeName = displayName.trim().ifBlank { "Student" }.take(80)
                 val payload = mapOf(
                     "userId" to uid,
                     "displayName" to safeName,
-                    "email" to email?.take(120),
-                    "board" to "SSC",
-                    "classLevel" to "SSC CGL / CHSL",
-                    "medium" to "Bilingual",
+                    "email" to safeEmail.ifBlank { null },
+                    "board" to "CIA / Professional",
+                    "classLevel" to "CIA Part 1 & 2",
+                    "medium" to "English",
                     "academicSession" to "2026-27",
-                    "subjects" to listOf("Quantitative Aptitude", "Logical Reasoning", "General Studies & GK", "English Comprehension", "Current Affairs"),
+                    "subjects" to listOf("CIA Part 1", "CIA Part 2", "CMA", "CS", "Exam Strategy"),
                     "onboardingDone" to false,
                     "planTier" to "FREE",
                     "studyMinutesTotal" to 0L,
                     "streakDays" to 1L,
                     "aiQueriesToday" to 0L,
+                    "lastActiveAt" to FieldValue.serverTimestamp(),
+                    "loginCount" to 1L,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }
                 docRef.set(payload).await()
+                if (!isCurrentUserBootstrappedAdmin()) {
+                    recordAdminStudentAlertSafe(
+                        uid = uid,
+                        studentName = safeName,
+                        studentEmail = safeEmail,
+                        eventType = "NEW_STUDENT",
+                        summary = "$safeName joined Finzo App for the first time!"
+                    )
+                }
+            } else {
+                // Record live app access timestamp & login count for Admin student dashboard
+                try {
+                    docRef.update(
+                        mapOf(
+                            "lastActiveAt" to FieldValue.serverTimestamp(),
+                            "loginCount" to FieldValue.increment(1L),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } catch (_: Exception) {
+                }
+                if (!isCurrentUserBootstrappedAdmin()) {
+                    val existingName = existing.getString("displayName")?.take(80).orEmpty().ifBlank { safeName }
+                    val existingEmail = existing.getString("email")?.take(120).orEmpty().ifBlank { safeEmail }
+                    recordAdminStudentAlertSafe(
+                        uid = uid,
+                        studentName = existingName,
+                        studentEmail = existingEmail,
+                        eventType = "APP_LOGIN",
+                        summary = "$existingName opened and accessed Finzo App."
+                    )
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -143,6 +178,33 @@ class TextbookRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
+        }
+    }
+
+    private suspend fun recordAdminStudentAlertSafe(
+        uid: String,
+        studentName: String,
+        studentEmail: String,
+        eventType: String,
+        summary: String
+    ) {
+        try {
+            val alertId = "alt_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+            db.collection("adminAlerts").document(alertId).set(
+                mapOf(
+                    "userId" to uid,
+                    "studentName" to studentName.trim().ifBlank { "Student" }.take(80),
+                    "studentEmail" to studentEmail.trim().take(120),
+                    "eventType" to eventType,
+                    "summary" to summary.trim().take(240),
+                    "readByAdmin" to false,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Non-fatal telemetry alert
         }
     }
 
@@ -1791,9 +1853,11 @@ class TextbookRepository(
                 val cleanOpts = q.options.map { it.trim() }.filter { it.isNotEmpty() }.take(4)
                 val safeCorrect = q.correctIndex.toInt().coerceIn(0, (cleanOpts.size - 1).coerceAtLeast(0))
                 val safeMarks = q.marks.coerceIn(1L, 10L)
+                val cleanType = if (q.type in setOf("MCQ", "TRUE_FALSE", "CASE_STUDY")) q.type else "MCQ"
                 mapOf(
                     "prompt" to q.prompt.trim().take(600),
-                    "type" to "MCQ",
+                    "type" to cleanType,
+                    "casePassage" to q.casePassage.trim().take(1200),
                     "options" to cleanOpts,
                     "correctIndex" to safeCorrect.toLong(),
                     "correctText" to "",
