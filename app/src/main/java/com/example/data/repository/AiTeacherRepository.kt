@@ -1,6 +1,9 @@
 package com.example.data.repository
 
 import android.util.Log
+import com.example.data.firebase.forceRefreshAppCheckToken
+import com.example.data.firebase.installedAppCheckLabel
+import com.example.data.firebase.verifyOrRefreshAppCheck
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -98,6 +101,7 @@ class AiTeacherRepository {
     private suspend fun <T> runWithFallback(
         block: suspend (GenerativeModel) -> T
     ): T {
+        verifyOrRefreshAppCheck().getOrThrow()
         try {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
         } catch (e: TimeoutCancellationException) {
@@ -106,6 +110,18 @@ class AiTeacherRepository {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if ("app check" in e.message.orEmpty().lowercase()) {
+                Log.w(TAG, "App Check rejected token ($installedAppCheckLabel); force-refreshing once", e)
+                forceRefreshAppCheckToken().getOrThrow()
+                try {
+                    return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
+                } catch (retryErr: Exception) {
+                    throw IllegalStateException(
+                        "App Check rejected ($installedAppCheckLabel): ${retryErr.localizedMessage ?: retryErr.message}",
+                        retryErr
+                    )
+                }
+            }
             if (!isTransientAiFailure(e)) {
                 throw e
             }

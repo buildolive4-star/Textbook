@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
+import com.example.data.firebase.forceRefreshAppCheckToken
+import com.example.data.firebase.installedAppCheckLabel
+import com.example.data.firebase.verifyOrRefreshAppCheck
 import com.example.data.model.QuestionItem
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -235,6 +238,9 @@ object AdminAiContentService {
         fallback: GenerativeModel,
         promptContent: Content
     ): String {
+        // Verify / refresh App Check first so provider errors are visible instead of masked dummy-token 403s
+        verifyOrRefreshAppCheck().getOrThrow()
+
         suspend fun streamFrom(model: GenerativeModel): String {
             val sb = StringBuilder()
             model.generateContentStream(promptContent).collect { chunk ->
@@ -254,6 +260,18 @@ object AdminAiContentService {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if ("app check" in e.message.orEmpty().lowercase()) {
+                Log.w(AI_ADMIN_TAG, "App Check rejected token ($installedAppCheckLabel); force-refreshing once", e)
+                forceRefreshAppCheckToken().getOrThrow()
+                try {
+                    return withTimeout(PRIMARY_TIMEOUT_MS) { streamFrom(primary) }
+                } catch (retryErr: Exception) {
+                    throw IllegalStateException(
+                        "App Check rejected ($installedAppCheckLabel): ${retryErr.localizedMessage ?: retryErr.message}",
+                        retryErr
+                    )
+                }
+            }
             if (!isTransientFailure(e)) throw e
             Log.w(AI_ADMIN_TAG, "Primary model transient error; falling back", e)
         }

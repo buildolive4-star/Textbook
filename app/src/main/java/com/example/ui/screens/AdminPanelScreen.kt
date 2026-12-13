@@ -1694,7 +1694,8 @@ private fun AdminPublishBookForm(
                         enabled = !isUploadingBookPdf,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = VividCoral),
-                        modifier = Modifier.fillMaxWidth().height(46.dp).testTag("pick_book_pdf_button")
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pick_book_pdf_button")
                     ) {
                         if (isUploadingBookPdf) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
@@ -1703,7 +1704,7 @@ private fun AdminPublishBookForm(
                         } else {
                             Icon(Icons.Filled.PictureAsPdf, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Upload Full Book PDF (Cloudinary)", fontWeight = FontWeight.Bold)
+                            Text("Upload Full Book PDF (Cloudinary)", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     if (isUploadingBookPdf) {
@@ -1832,10 +1833,10 @@ private fun AdminNotesQuizAlertSection(
     var mode by remember { mutableIntStateOf(0) } // 0 = PDFs & Notes, 1 = Quiz/Exam, 2 = Alert
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("PDFs & Notes") })
-            FilterChip(selected = mode == 1, onClick = { mode = 1 }, label = { Text("Quiz / Exam") })
-            FilterChip(selected = mode == 2, onClick = { mode = 2 }, label = { Text("Broadcast Alert") })
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("PDFs & Notes", maxLines = 1) }) }
+            item { FilterChip(selected = mode == 1, onClick = { mode = 1 }, label = { Text("Quiz / Exam", maxLines = 1) }) }
+            item { FilterChip(selected = mode == 2, onClick = { mode = 2 }, label = { Text("Broadcast Alert", maxLines = 1) }) }
         }
 
         when (mode) {
@@ -1952,7 +1953,8 @@ private fun AdminNotesQuizAlertSection(
                                     enabled = !isUploadingPdf,
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = VividCoral),
-                                    modifier = Modifier.fillMaxWidth().height(46.dp).testTag("pick_cloudinary_pdf_button")
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pick_cloudinary_pdf_button")
                                 ) {
                                     if (isUploadingPdf) {
                                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
@@ -1961,7 +1963,7 @@ private fun AdminNotesQuizAlertSection(
                                     } else {
                                         Icon(Icons.Filled.PictureAsPdf, contentDescription = null)
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Upload PDF from Phone (Cloudinary)", fontWeight = FontWeight.Bold)
+                                        Text("Upload PDF from Phone (Cloudinary)", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                                 if (isUploadingPdf) {
