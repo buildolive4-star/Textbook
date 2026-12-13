@@ -113,37 +113,41 @@ private fun installRecaptchaProvider(context: Context): Boolean {
     return true
 }
 
+@Volatile
+private var lastAppCheckError: String? = null
+
 /**
  * Ensures an App Check token is obtainable before invoking Firebase AI Logic.
- * If obtaining a token fails, tries one force-refresh and surfaces the real
- * underlying provider error instead of letting Firebase AI send a dummy token
- * that masks the root cause as "Firebase App Check token is invalid."
+ * Preserves the exact underlying provider/HTTP error instead of triggering
+ * RetryManager's "Too many attempts." backoff via an immediate second call.
  */
 suspend fun verifyOrRefreshAppCheck(): Result<String> {
     return try {
         val appCheck = FirebaseAppCheck.getInstance()
-        val first = appCheck.getToken(false).await()
-        val firstErr = first.error
-        if (firstErr == null && first.token.isNotBlank() && !first.token.startsWith(DUMMY_TOKEN_PREFIX)) {
-            return Result.success(first.token)
+        val result = appCheck.getToken(false).await()
+        val err = result.error
+        if (err == null && result.token.isNotBlank() && !result.token.startsWith(DUMMY_TOKEN_PREFIX)) {
+            lastAppCheckError = null
+            return Result.success(result.token)
         }
-        Log.w(TAG, "Initial App Check token failed ($installedAppCheckLabel), retrying force-refresh", firstErr)
-        val retry = appCheck.getToken(true).await()
-        val retryErr = retry.error
-        if (retryErr == null && retry.token.isNotBlank() && !retry.token.startsWith(DUMMY_TOKEN_PREFIX)) {
-            Result.success(retry.token)
-        } else {
-            val err = retryErr ?: firstErr
-            val reason = err?.localizedMessage ?: err?.message ?: err?.javaClass?.simpleName ?: "Unknown App Check error"
-            Result.failure(IllegalStateException("App Check failed ($installedAppCheckLabel): $reason", err))
+        val rawReason = err?.localizedMessage ?: err?.message ?: err?.javaClass?.simpleName ?: "Unknown App Check error"
+        if ("too many attempts" !in rawReason.lowercase()) {
+            lastAppCheckError = rawReason
         }
-    } catch (e: Exception) {
-        Log.e(TAG, "verifyOrRefreshAppCheck failed ($installedAppCheckLabel)", e)
+        val effectiveReason = lastAppCheckError ?: rawReason
+        Log.e(TAG, "App Check token failed ($installedAppCheckLabel): $effectiveReason", err)
         Result.failure(
-            IllegalStateException(
-                "App Check failed ($installedAppCheckLabel): ${e.localizedMessage ?: e.javaClass.simpleName}",
-                e
-            )
+            IllegalStateException("App Check failed ($installedAppCheckLabel): $effectiveReason", err)
+        )
+    } catch (e: Exception) {
+        val rawReason = e.localizedMessage ?: e.javaClass.simpleName
+        if ("too many attempts" !in rawReason.lowercase()) {
+            lastAppCheckError = rawReason
+        }
+        val effectiveReason = lastAppCheckError ?: rawReason
+        Log.e(TAG, "verifyOrRefreshAppCheck failed ($installedAppCheckLabel): $effectiveReason", e)
+        Result.failure(
+            IllegalStateException("App Check failed ($installedAppCheckLabel): $effectiveReason", e)
         )
     }
 }
@@ -153,15 +157,23 @@ suspend fun forceRefreshAppCheckToken(): Result<String> {
         val result = FirebaseAppCheck.getInstance().getToken(true).await()
         val err = result.error
         if (err == null && result.token.isNotBlank() && !result.token.startsWith(DUMMY_TOKEN_PREFIX)) {
+            lastAppCheckError = null
             Result.success(result.token)
         } else {
-            val reason = err?.localizedMessage ?: err?.message ?: "Token refresh returned invalid token"
-            Result.failure(IllegalStateException("App Check refresh failed ($installedAppCheckLabel): $reason", err))
+            val rawReason = err?.localizedMessage ?: err?.message ?: "Token refresh returned invalid token"
+            if ("too many attempts" !in rawReason.lowercase()) {
+                lastAppCheckError = rawReason
+            }
+            val effectiveReason = lastAppCheckError ?: rawReason
+            Result.failure(
+                IllegalStateException("App Check refresh failed ($installedAppCheckLabel): $effectiveReason", err)
+            )
         }
     } catch (e: Exception) {
+        val rawReason = e.localizedMessage ?: e.javaClass.simpleName
         Result.failure(
             IllegalStateException(
-                "App Check refresh failed ($installedAppCheckLabel): ${e.localizedMessage ?: e.javaClass.simpleName}",
+                "App Check refresh failed ($installedAppCheckLabel): ${lastAppCheckError ?: rawReason}",
                 e
             )
         )

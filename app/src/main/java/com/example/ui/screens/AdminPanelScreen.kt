@@ -1833,10 +1833,10 @@ private fun AdminNotesQuizAlertSection(
     var mode by remember { mutableIntStateOf(0) } // 0 = PDFs & Notes, 1 = Quiz/Exam, 2 = Alert
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             item { FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("PDFs & Notes", maxLines = 1) }) }
             item { FilterChip(selected = mode == 1, onClick = { mode = 1 }, label = { Text("Quiz / Exam", maxLines = 1) }) }
-            item { FilterChip(selected = mode == 2, onClick = { mode = 2 }, label = { Text("Broadcast Alert", maxLines = 1) }) }
+            item { FilterChip(selected = mode == 2, onClick = { mode = 2 }, label = { Text("Send Alert", maxLines = 1) }) }
         }
 
         when (mode) {
@@ -1963,7 +1963,7 @@ private fun AdminNotesQuizAlertSection(
                                     } else {
                                         Icon(Icons.Filled.PictureAsPdf, contentDescription = null)
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Upload PDF from Phone (Cloudinary)", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("Upload PDF (Cloudinary)", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                                 if (isUploadingPdf) {
