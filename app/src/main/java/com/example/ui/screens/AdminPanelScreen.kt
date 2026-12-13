@@ -297,8 +297,8 @@ fun AdminPanelScreen(
             if (isMainAdmin) {
                 add(if (unreadAlertsCount > 0) "Students ($unreadAlertsCount new)" else "Students & Alerts")
             }
+            add("AI PDF Studio")
             add("Blogs & Facebook")
-            add("Word/AI Mock Tests")
             add("Cloudinary Media")
             add("Live (Zoom)")
             add("Textbooks")
@@ -421,23 +421,19 @@ fun AdminPanelScreen(
                         }
                     }
 
-                    selectedTabName == "Blogs & Facebook" -> {
+                    selectedTabName == "AI PDF Studio" -> {
                         item {
-                            AdminBlogsManagerSection(
-                                blogs = blogs,
-                                defaultAuthor = if (isMainAdmin) "Gmsisuccess Faculty" else coAdminSession?.coAdminName ?: "Faculty",
-                                onPublishBlog = onPublishBlog,
-                                onUpdateBlog = onUpdateBlog,
-                                onDeleteBlog = onDeleteBlog
-                            )
-                        }
-                    }
-
-                    selectedTabName == "Word/AI Mock Tests" -> {
-                        item {
-                            AdminWordMcqImporterCard(
+                            AdminAiPdfStudioCard(
+                                cloudName = savedCloudName,
+                                uploadPreset = savedUploadPreset,
                                 subjects = activeSubjects,
-                                onPublishFullAssessment = onPublishFullAssessment
+                                categories = activeCategories,
+                                defaultAuthor = if (isMainAdmin) "Gmsisuccess Faculty" else coAdminSession?.coAdminName ?: "Faculty",
+                                onPublishFullAssessment = onPublishFullAssessment,
+                                onPublishStudyMaterial = onPublishStudyMaterial,
+                                onPublishBlog = onPublishBlog,
+                                onPublishTextbook = onPublishTextbook,
+                                onPublishAnnouncement = onPublishAnnouncement
                             )
                         }
                         item {
@@ -448,6 +444,18 @@ fun AdminPanelScreen(
                                 onPublishMaterial = onPublishStudyMaterial,
                                 onPublishAssessment = onPublishAssessment,
                                 onPublishAnnouncement = onPublishAnnouncement
+                            )
+                        }
+                    }
+
+                    selectedTabName == "Blogs & Facebook" -> {
+                        item {
+                            AdminBlogsManagerSection(
+                                blogs = blogs,
+                                defaultAuthor = if (isMainAdmin) "Gmsisuccess Faculty" else coAdminSession?.coAdminName ?: "Faculty",
+                                onPublishBlog = onPublishBlog,
+                                onUpdateBlog = onUpdateBlog,
+                                onDeleteBlog = onDeleteBlog
                             )
                         }
                     }

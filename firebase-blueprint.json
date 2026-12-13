@@ -21,6 +21,8 @@
         "aiQueriesToday": { "type": "integer", "description": "AI Teacher questions asked today" },
         "lastBookId": { "type": "string", "description": "Last opened textbook ID" },
         "lastChapterId": { "type": "string", "description": "Last opened chapter ID" },
+        "lastActiveAt": { "type": "string", "format": "date-time", "description": "Last active server timestamp" },
+        "loginCount": { "type": "integer", "description": "Cumulative login count" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
       },
@@ -412,6 +414,21 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "userName", "category", "rating", "subject", "message", "status", "createdAt"]
+    },
+    "AdminStudentAlert": {
+      "title": "AdminStudentAlert",
+      "description": "Real-time intimation alert logged for Admin when students join, access the app, submit tests, or request support.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "studentEmail": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["NEW_STUDENT", "APP_LOGIN", "EXAM_SUBMITTED", "SUPPORT_QUERY", "PLAN_UPGRADE"] },
+        "summary": { "type": "string" },
+        "readByAdmin": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "studentName", "studentEmail", "eventType", "summary", "readByAdmin", "createdAt"]
     }
   },
   "firestore": {
@@ -502,6 +519,10 @@
     "/blogs/{blogId}/likes/{uid}": {
       "schema": "BlogLike",
       "description": "Per-user likes on blog articles."
+    },
+    "/adminAlerts/{alertId}": {
+      "schema": "AdminStudentAlert",
+      "description": "Real-time student activity intimation alerts visible to Main Admins."
     }
   }
 }

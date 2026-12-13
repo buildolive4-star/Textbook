@@ -8,11 +8,13 @@ import com.example.data.model.QuestionItem
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
@@ -31,6 +33,21 @@ data class ExtractedDocFile(
     val extractedText: String
 )
 
+data class LoadedAdminSource(
+    val displayName: String,
+    val mimeType: String,
+    val pdfBytes: ByteArray? = null,
+    val extractedText: String = "",
+    val sizeBytes: Long = 0L
+) {
+    val isPdf: Boolean get() = mimeType == "application/pdf" && pdfBytes != null
+    val sizeLabel: String
+        get() {
+            val kb = (sizeBytes / 1024L).coerceAtLeast(1L)
+            return if (kb >= 1024L) String.format("%.1f MB", kb / 1024f) else "$kb KB"
+        }
+}
+
 data class AiDraftedBlog(
     val title: String,
     val summary: String,
@@ -38,9 +55,25 @@ data class AiDraftedBlog(
     val readMinutes: Int
 )
 
+data class AiGeneratedStudyNote(
+    val title: String,
+    val chapterTitle: String,
+    val description: String,
+    val contentBody: String
+)
+
+data class AiCustomCreation(
+    val title: String,
+    val summary: String,
+    val content: String,
+    val suggestedTarget: String
+)
+
 private const val AI_ADMIN_TAG = "AdminAiContentService"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val MAX_PDF_INLINE_BYTES = 18 * 1024 * 1024 // < 20 MB Gemini inline limit
+private const val MAX_TEXT_FILE_BYTES = 8 * 1024 * 1024
 
 private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -50,10 +83,10 @@ private val TRANSIENT_PHRASES = listOf(
 )
 
 /**
- * Admin AI tools powered by Firebase AI Logic (`Firebase.ai`):
- * 1. On-device `.docx` (Word) / `.txt` text extractor via Storage Access Framework URI.
- * 2. Gemini structured JSON MCQ parser (auto-converts Word/Text into ready-to-publish Mock Test questions).
- * 3. Gemini Blog article drafter for Gmsisuccess / Finzo coaching articles.
+ * Admin AI Studio powered by Firebase AI Logic (`Firebase.ai`):
+ * 1. Reads PDF (`.pdf` up to 18 MB multimodal inlineData), Word (`.docx`), or `.txt` files via SAF.
+ * 2. Analyzes PDF/Word/Text directly with Gemini (`gemini-4-hydrogen` LOW -> `gemini-3.5-flash-lite` MINIMAL failover)
+ *    to generate Mock Test MCQs, Study Notes/Summaries, Blog Articles, Textbook Chapters, or any Custom Output.
  */
 object AdminAiContentService {
 
@@ -80,7 +113,7 @@ object AdminAiContentService {
                         ),
                         optionalProperties = listOf("casePassage", "explanation", "topic", "marks")
                     ),
-                    description = "All extracted exam questions"
+                    description = "All extracted or generated exam questions"
                 )
             )
         )
@@ -92,24 +125,40 @@ object AdminAiContentService {
                 "title" to Schema.string(description = "Catchy, professional coaching article title under 120 chars"),
                 "summary" to Schema.string(description = "2-sentence engaging summary under 300 chars"),
                 "content" to Schema.string(description = "Well-structured practical coaching article with numbered tips and checklist"),
-                "readMinutes" to Schema.integer(description = "Estimated reading time in minutes between 2 and 12")
+                "readMinutes" to Schema.integer(description = "Estimated reading time in minutes between 2 and 15")
             )
         )
     }
 
-    private fun mcqConfig(level: ThinkingLevel) = generationConfig {
-        responseMimeType = "application/json"
-        responseSchema = mcqSchema
-        maxOutputTokens = 8192
-        thinkingConfig = thinkingConfig {
-            thinkingLevel = level
-        }
+    private val studyNoteSchema: Schema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "title" to Schema.string(description = "Clear study material / chapter title under 120 chars"),
+                "chapterTitle" to Schema.string(description = "Short module or chapter subtitle under 80 chars"),
+                "description" to Schema.string(description = "1-2 sentence summary for students under 280 chars"),
+                "contentBody" to Schema.string(description = "Comprehensive, well-organized study notes, key concepts, formulas, examples, and exam takeaways")
+            )
+        )
     }
 
-    private fun blogConfig(level: ThinkingLevel) = generationConfig {
+    private val customCreationSchema: Schema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "title" to Schema.string(description = "Clear title for the generated output under 120 chars"),
+                "summary" to Schema.string(description = "Brief 1-2 line overview under 260 chars"),
+                "content" to Schema.string(description = "Complete plain-text formatted output fulfilling the admin instruction thoroughly"),
+                "suggestedTarget" to Schema.enumeration(
+                    values = listOf("STUDY_NOTE", "BLOG", "ANNOUNCEMENT", "TEXTBOOK_CHAPTER"),
+                    description = "Best destination inside the Finzo app for this content"
+                )
+            )
+        )
+    }
+
+    private fun structuredConfig(schema: Schema, maxTokens: Int, level: ThinkingLevel) = generationConfig {
         responseMimeType = "application/json"
-        responseSchema = blogSchema
-        maxOutputTokens = 4096
+        responseSchema = schema
+        maxOutputTokens = maxTokens
         thinkingConfig = thinkingConfig {
             thinkingLevel = level
         }
@@ -118,28 +167,56 @@ object AdminAiContentService {
     private val primaryMcqModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-4-hydrogen",
-            generationConfig = mcqConfig(ThinkingLevel.LOW)
+            generationConfig = structuredConfig(mcqSchema, 8192, ThinkingLevel.LOW)
         )
     }
 
     private val fallbackMcqModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-3.5-flash-lite",
-            generationConfig = mcqConfig(ThinkingLevel.MINIMAL)
+            generationConfig = structuredConfig(mcqSchema, 8192, ThinkingLevel.MINIMAL)
         )
     }
 
     private val primaryBlogModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-4-hydrogen",
-            generationConfig = blogConfig(ThinkingLevel.LOW)
+            generationConfig = structuredConfig(blogSchema, 4096, ThinkingLevel.LOW)
         )
     }
 
     private val fallbackBlogModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-3.5-flash-lite",
-            generationConfig = blogConfig(ThinkingLevel.MINIMAL)
+            generationConfig = structuredConfig(blogSchema, 4096, ThinkingLevel.MINIMAL)
+        )
+    }
+
+    private val primaryStudyNoteModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = structuredConfig(studyNoteSchema, 8192, ThinkingLevel.LOW)
+        )
+    }
+
+    private val fallbackStudyNoteModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = structuredConfig(studyNoteSchema, 8192, ThinkingLevel.MINIMAL)
+        )
+    }
+
+    private val primaryCustomModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = structuredConfig(customCreationSchema, 8192, ThinkingLevel.LOW)
+        )
+    }
+
+    private val fallbackCustomModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = structuredConfig(customCreationSchema, 8192, ThinkingLevel.MINIMAL)
         )
     }
 
@@ -153,14 +230,14 @@ object AdminAiContentService {
         return false
     }
 
-    private suspend fun runStreamingJsonWithFailover(
+    private suspend fun runStreamingContentWithFailover(
         primary: GenerativeModel,
         fallback: GenerativeModel,
-        prompt: String
+        promptContent: Content
     ): String {
         suspend fun streamFrom(model: GenerativeModel): String {
             val sb = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
+            model.generateContentStream(promptContent).collect { chunk ->
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
                     sb.append(delta)
@@ -183,15 +260,46 @@ object AdminAiContentService {
         return withTimeout(FALLBACK_TIMEOUT_MS) { streamFrom(fallback) }
     }
 
+    private fun buildSourcePrompt(
+        source: LoadedAdminSource?,
+        fallbackRawText: String,
+        instructionText: String
+    ): Content {
+        return content {
+            val pdf = source?.pdfBytes
+            if (source != null && source.isPdf && pdf != null) {
+                inlineData(pdf, "application/pdf")
+            }
+            text(
+                buildString {
+                    appendLine(instructionText.trim())
+                    val textPayload = when {
+                        source != null && !source.isPdf && source.extractedText.isNotBlank() ->
+                            source.extractedText.take(20000)
+                        fallbackRawText.isNotBlank() ->
+                            fallbackRawText.trim().take(20000)
+                        else -> ""
+                    }
+                    if (textPayload.isNotBlank()) {
+                        appendLine()
+                        appendLine("ADDITIONAL / SOURCE TEXT:")
+                        append(textPayload)
+                    }
+                }
+            )
+        }
+    }
+
     /**
-     * Reads text from a `.docx` (Microsoft Word OpenXML) or plain `.txt` / `.csv` document URI
-     * selected via zero-permission Storage Access Framework (`OpenDocument`).
+     * Loads a PDF (up to 18 MB for direct Gemini multimodal analysis), `.docx` (Word), or `.txt` URI.
      */
-    suspend fun extractTextFromDocumentUri(context: Context, uri: Uri): Result<ExtractedDocFile> =
+    suspend fun loadSourceDocumentFromUri(context: Context, uri: Uri): Result<LoadedAdminSource> =
         withContext(Dispatchers.IO) {
             try {
-                val fileName = queryDisplayName(context, uri) ?: "document.docx"
+                val fileName = queryDisplayName(context, uri) ?: "document"
                 val lower = fileName.lowercase()
+                val detectedMime = context.contentResolver.getType(uri).orEmpty().lowercase()
+
                 val rawBytes = context.contentResolver.openInputStream(uri)?.use { input ->
                     val buffer = ByteArrayOutputStream()
                     val chunk = ByteArray(8192)
@@ -200,13 +308,41 @@ object AdminAiContentService {
                         val read = input.read(chunk)
                         if (read <= 0) break
                         total += read
-                        if (total > 8 * 1024 * 1024) {
-                            throw IllegalArgumentException("File is larger than 8 MB. Please upload a smaller Word/text file.")
+                        if (total > MAX_PDF_INLINE_BYTES) {
+                            throw IllegalArgumentException("File exceeds 18 MB limit for direct AI analysis. Please upload a smaller PDF or Word file.")
                         }
                         buffer.write(chunk, 0, read)
                     }
                     buffer.toByteArray()
                 } ?: return@withContext Result.failure(IllegalArgumentException("Could not open selected file."))
+
+                if (rawBytes.isEmpty()) {
+                    return@withContext Result.failure(IllegalArgumentException("Selected file \"$fileName\" is empty."))
+                }
+
+                val hasPdfMagic = rawBytes.size >= 4 &&
+                    rawBytes[0] == 0x25.toByte() && // %
+                    rawBytes[1] == 0x50.toByte() && // P
+                    rawBytes[2] == 0x44.toByte() && // D
+                    rawBytes[3] == 0x46.toByte()    // F
+
+                if (hasPdfMagic || lower.endsWith(".pdf") || detectedMime == "application/pdf") {
+                    return@withContext Result.success(
+                        LoadedAdminSource(
+                            displayName = if (fileName.contains(".")) fileName else "$fileName.pdf",
+                            mimeType = "application/pdf",
+                            pdfBytes = rawBytes,
+                            extractedText = "",
+                            sizeBytes = rawBytes.size.toLong()
+                        )
+                    )
+                }
+
+                if (rawBytes.size > MAX_TEXT_FILE_BYTES) {
+                    return@withContext Result.failure(
+                        IllegalArgumentException("Word/text file is larger than 8 MB. Please upload a smaller file.")
+                    )
+                }
 
                 val isZip = rawBytes.size >= 2 && rawBytes[0] == 0x50.toByte() && rawBytes[1] == 0x4B.toByte()
                 val text = if (lower.endsWith(".docx") || isZip) {
@@ -217,16 +353,35 @@ object AdminAiContentService {
 
                 if (text.isBlank()) {
                     return@withContext Result.failure(
-                        IllegalArgumentException("No readable text found in \"$fileName\". If it is an older .doc file, save it as .docx or copy-paste the text below.")
+                        IllegalArgumentException("No readable text found in \"$fileName\". Try saving as .pdf or .docx.")
                     )
                 }
-                Result.success(ExtractedDocFile(displayName = fileName, extractedText = text.take(24000)))
+                Result.success(
+                    LoadedAdminSource(
+                        displayName = fileName,
+                        mimeType = "text/plain",
+                        pdfBytes = null,
+                        extractedText = text.take(24000),
+                        sizeBytes = rawBytes.size.toLong()
+                    )
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(AI_ADMIN_TAG, "Document extraction failed", e)
+                Log.e(AI_ADMIN_TAG, "Source document loading failed", e)
                 Result.failure(e)
             }
+        }
+
+    /**
+     * Backward-compatible `.docx`/`.txt` text extractor.
+     */
+    suspend fun extractTextFromDocumentUri(context: Context, uri: Uri): Result<ExtractedDocFile> =
+        loadSourceDocumentFromUri(context, uri).mapCatching { loaded ->
+            if (loaded.isPdf) {
+                throw IllegalArgumentException("\"${loaded.displayName}\" is a PDF. Use the AI PDF & Word Studio above to analyze PDFs directly!")
+            }
+            ExtractedDocFile(displayName = loaded.displayName, extractedText = loaded.extractedText)
         }
 
     private fun extractDocxText(bytes: ByteArray): String {
@@ -275,41 +430,47 @@ object AdminAiContentService {
     }
 
     /**
-     * Converts raw Word/Text MCQ content into clean, Firestore-ready [QuestionItem] objects
-     * using Firebase AI Logic structured JSON output.
+     * Extracts existing MCQs OR generates new exam-grade MCQs (MCQ, True/False, Case Study)
+     * directly from an uploaded PDF, Word doc, or pasted text.
      */
-    suspend fun extractMcqsFromRawText(
-        rawText: String,
-        defaultTopic: String
+    suspend fun generateOrExtractMcqs(
+        source: LoadedAdminSource?,
+        fallbackRawText: String,
+        defaultTopic: String,
+        requestedCount: Int = 10,
+        customInstructions: String = ""
     ): Result<List<QuestionItem>> = withContext(Dispatchers.Default) {
-        val cleanInput = rawText.trim().take(18000)
-        if (cleanInput.length < 15) {
-            return@withContext Result.failure(IllegalArgumentException("Please upload a Word file or paste MCQ questions first."))
+        val hasPdf = source?.isPdf == true
+        val hasText = (source?.extractedText?.isNotBlank() == true) || fallbackRawText.trim().length >= 15
+        if (!hasPdf && !hasText) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Please select a PDF / Word file or paste source text first.")
+            )
         }
+        val safeCount = requestedCount.coerceIn(3, 25)
         try {
-            val prompt = buildString {
-                appendLine("You are an expert exam question parser for CIA, CS, CMA, and Board coaching mock tests.")
-                appendLine("Extract EVERY multiple-choice, True/False, or Case Study question from the source document below.")
-                appendLine("Rules:")
-                appendLine("1. Preserve exact wording of each question and its options (strip leading A./B./C./D. prefixes from options).")
-                appendLine("2. If an answer key is present in the text, set correctIndex (0-based) accurately. If not explicitly given, infer the single most accurate answer.")
-                appendLine("3. Provide a clear, concise 1-2 sentence explanation for every question.")
-                appendLine("4. Use type 'TRUE_FALSE' for True/False questions, 'CASE_STUDY' if there is a scenario/passage (put scenario in casePassage), otherwise 'MCQ'.")
-                appendLine("5. Default topic if unclear: ${defaultTopic.ifBlank { "General" }}. Default marks: 4.")
-                appendLine("6. Extract up to 25 questions cleanly.")
-                appendLine()
-                appendLine("SOURCE CONTENT:")
-                append(cleanInput)
+            val instruction = buildString {
+                appendLine("You are an expert exam question author & parser for Finzo / Gmsisuccess Coaching Academy (CIA, CS, CMA, and School Boards).")
+                appendLine("Analyze the provided PDF document and/or text carefully.")
+                appendLine("- If the source already contains MCQs, extract them accurately with their options and answer keys (strip A./B./C./D. prefixes).")
+                appendLine("- If the source is a study guide, chapter, textbook, or notes without pre-written MCQs, CREATE $safeCount high-quality exam-level questions directly grounded in the document.")
+                appendLine("- Include a mix of MCQ, TRUE_FALSE, and CASE_STUDY (put scenario passage in casePassage) where appropriate.")
+                appendLine("- Every question MUST have 2 to 4 clear options, an accurate 0-based correctIndex, and a concise 1-2 sentence explanation.")
+                appendLine("- Default topic if unclear: ${defaultTopic.ifBlank { "General" }}. Default marks: 4. Maximum questions: $safeCount.")
+                if (customInstructions.isNotBlank()) {
+                    appendLine("- ADMIN SPECIFIC REQUEST: ${customInstructions.trim().take(500)}")
+                }
             }
 
-            val jsonStr = runStreamingJsonWithFailover(primaryMcqModel, fallbackMcqModel, prompt)
+            val promptContent = buildSourcePrompt(source, fallbackRawText, instruction)
+            val jsonStr = runStreamingContentWithFailover(primaryMcqModel, fallbackMcqModel, promptContent)
             if (jsonStr.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("AI returned an empty response. Please try again."))
             }
 
             val root = JSONObject(jsonStr)
             val arr = root.optJSONArray("questions")
-                ?: return@withContext Result.failure(IllegalStateException("Could not find any questions in the document."))
+                ?: return@withContext Result.failure(IllegalStateException("Could not extract or generate questions from this source."))
 
             val result = mutableListOf<QuestionItem>()
             for (i in 0 until arr.length().coerceAtMost(30)) {
@@ -348,64 +509,214 @@ object AdminAiContentService {
             }
 
             if (result.isEmpty()) {
-                return@withContext Result.failure(IllegalStateException("No valid MCQs could be parsed. Make sure each question has options."))
+                return@withContext Result.failure(IllegalStateException("No valid MCQs could be generated. Try giving clearer instructions or a smaller PDF."))
             }
             Result.success(result)
         } catch (e: TimeoutCancellationException) {
-            Log.e(AI_ADMIN_TAG, "MCQ extraction timed out", e)
-            Result.failure(Exception("AI extraction timed out. Try uploading fewer questions at once (10-20 per batch)."))
+            Log.e(AI_ADMIN_TAG, "PDF/Text MCQ generation timed out", e)
+            Result.failure(Exception("AI analysis timed out. Try requesting 5–10 questions or a smaller PDF."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(AI_ADMIN_TAG, "MCQ extraction failed", e)
+            Log.e(AI_ADMIN_TAG, "PDF/Text MCQ generation failed", e)
             Result.failure(e)
         }
     }
 
     /**
-     * Generates a complete ready-to-publish coaching blog draft for Admin review.
+     * Backward-compatible helper for raw text / Word MCQ extraction.
+     */
+    suspend fun extractMcqsFromRawText(
+        rawText: String,
+        defaultTopic: String
+    ): Result<List<QuestionItem>> = generateOrExtractMcqs(
+        source = null,
+        fallbackRawText = rawText,
+        defaultTopic = defaultTopic,
+        requestedCount = 20
+    )
+
+    /**
+     * Analyzes a PDF / Word / Text source to generate structured Study Notes, Formula Sheet,
+     * Revision Summary, or Textbook Chapter ready to publish in Finzo.
+     */
+    suspend fun generateStudyNotesFromSource(
+        source: LoadedAdminSource?,
+        fallbackRawText: String,
+        subject: String,
+        noteCategory: String,
+        customInstructions: String = ""
+    ): Result<AiGeneratedStudyNote> = withContext(Dispatchers.Default) {
+        val hasPdf = source?.isPdf == true
+        val hasText = (source?.extractedText?.isNotBlank() == true) || fallbackRawText.trim().length >= 10
+        if (!hasPdf && !hasText) {
+            return@withContext Result.failure(IllegalArgumentException("Upload a PDF/Word file or paste topic text first."))
+        }
+        try {
+            val instruction = buildString {
+                appendLine("You are the Head Faculty author for Gmsisuccess / Finzo Coaching Academy.")
+                appendLine("Analyze the uploaded PDF/source document and create high-impact $noteCategory for $subject students.")
+                appendLine("Requirements:")
+                appendLine("- Output clean, readable plain text (no raw markdown ### or **). Use clear numbered headings and bullet points.")
+                appendLine("- Capture key definitions, standards, formulas, step-by-step rules, and exam traps from the document.")
+                if (customInstructions.isNotBlank()) {
+                    appendLine("- ADMIN SPECIFIC REQUEST: ${customInstructions.trim().take(500)}")
+                }
+            }
+            val promptContent = buildSourcePrompt(source, fallbackRawText, instruction)
+            val jsonStr = runStreamingContentWithFailover(primaryStudyNoteModel, fallbackStudyNoteModel, promptContent)
+            if (jsonStr.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("AI returned an empty study note."))
+            }
+            val json = JSONObject(jsonStr)
+            val title = json.optString("title", "$subject $noteCategory").trim().take(120)
+            val chapterTitle = json.optString("chapterTitle", "Key Concepts & Revision").trim().take(80)
+            val description = json.optString("description", "").trim().take(280)
+            val body = json.optString("contentBody", "").trim().take(12000)
+            if (body.length < 40) {
+                return@withContext Result.failure(IllegalStateException("Generated notes were too short. Please retry."))
+            }
+            Result.success(
+                AiGeneratedStudyNote(
+                    title = title,
+                    chapterTitle = chapterTitle,
+                    description = description.ifBlank { body.take(180) },
+                    contentBody = body
+                )
+            )
+        } catch (e: TimeoutCancellationException) {
+            Log.e(AI_ADMIN_TAG, "Study notes generation timed out", e)
+            Result.failure(Exception("AI note generation timed out. Please try again."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(AI_ADMIN_TAG, "Study notes generation failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Generates a coaching Blog article from either an uploaded PDF/Word document OR a text topic.
+     */
+    suspend fun draftBlogFromSource(
+        source: LoadedAdminSource?,
+        topicOrNotes: String,
+        category: String,
+        customInstructions: String = ""
+    ): Result<AiDraftedBlog> = withContext(Dispatchers.Default) {
+        val hasPdf = source?.isPdf == true
+        val hasText = (source?.extractedText?.isNotBlank() == true) || topicOrNotes.trim().length >= 3
+        if (!hasPdf && !hasText) {
+            return@withContext Result.failure(IllegalArgumentException("Upload a PDF or enter a blog topic first."))
+        }
+        try {
+            val instruction = buildString {
+                appendLine("You are the senior academic faculty writer for Gmsisuccess / Finzo Coaching Academy (Goregaon West, Mumbai).")
+                appendLine("Write a high-value, practical coaching blog article for $category exam students based on the attached PDF/topic.")
+                appendLine("Make it crisp, motivating, actionable, with clear numbered sections and exam-day takeaways. Keep content plain text with clean line breaks (no raw markdown symbols like ### or **).")
+                if (customInstructions.isNotBlank()) {
+                    appendLine("ADMIN SPECIFIC REQUEST: ${customInstructions.trim().take(400)}")
+                }
+            }
+            val promptContent = buildSourcePrompt(source, topicOrNotes, instruction)
+            val jsonStr = runStreamingContentWithFailover(primaryBlogModel, fallbackBlogModel, promptContent)
+            if (jsonStr.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("AI returned an empty blog draft."))
+            }
+            val json = JSONObject(jsonStr)
+            val title = json.optString("title", topicOrNotes.ifBlank { "$category Coaching Guide" }).trim().take(140)
+            val summary = json.optString("summary", "").trim().take(380)
+            val content = json.optString("content", "").trim().take(7500)
+            val readMinutes = json.optInt("readMinutes", 5).coerceIn(2, 15)
+            if (content.length < 40) {
+                return@withContext Result.failure(IllegalStateException("Draft content was too short. Please try again."))
+            }
+            Result.success(
+                AiDraftedBlog(
+                    title = title,
+                    summary = summary.ifBlank { content.take(180) },
+                    content = content,
+                    readMinutes = readMinutes
+                )
+            )
+        } catch (e: TimeoutCancellationException) {
+            Log.e(AI_ADMIN_TAG, "Blog draft timed out", e)
+            Result.failure(Exception("AI blog drafting timed out. Please try again."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(AI_ADMIN_TAG, "Blog draft failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Backward-compatible topic-based blog drafter.
      */
     suspend fun draftBlogArticleWithAi(topic: String, category: String): Result<AiDraftedBlog> =
-        withContext(Dispatchers.Default) {
-            val cleanTopic = topic.trim().take(160)
-            if (cleanTopic.length < 3) {
-                return@withContext Result.failure(IllegalArgumentException("Enter a blog topic first (e.g. 'How to crack CIA Part 1 in 60 days')."))
-            }
-            try {
-                val prompt = buildString {
-                    appendLine("You are the senior academic faculty writer for Gmsisuccess / Finzo Coaching Academy (Goregaon West, Mumbai).")
-                    appendLine("Write a high-value, practical coaching blog article for $category exam students.")
-                    appendLine("Topic: $cleanTopic")
-                    appendLine("Make it crisp, motivating, actionable, with clear numbered sections and exam-day takeaways. Keep content plain text with clean line breaks (no raw markdown symbols like ### or **).")
-                }
-                val jsonStr = runStreamingJsonWithFailover(primaryBlogModel, fallbackBlogModel, prompt)
-                if (jsonStr.isBlank()) {
-                    return@withContext Result.failure(IllegalStateException("AI returned an empty blog draft."))
-                }
-                val json = JSONObject(jsonStr)
-                val title = json.optString("title", cleanTopic).trim().take(140)
-                val summary = json.optString("summary", "").trim().take(380)
-                val content = json.optString("content", "").trim().take(7500)
-                val readMinutes = json.optInt("readMinutes", 5).coerceIn(2, 15)
-                if (content.length < 40) {
-                    return@withContext Result.failure(IllegalStateException("Draft content was too short. Please try again."))
-                }
-                Result.success(
-                    AiDraftedBlog(
-                        title = title,
-                        summary = summary.ifBlank { content.take(180) },
-                        content = content,
-                        readMinutes = readMinutes
-                    )
-                )
-            } catch (e: TimeoutCancellationException) {
-                Log.e(AI_ADMIN_TAG, "Blog draft timed out", e)
-                Result.failure(Exception("AI blog drafting timed out. Please try again."))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(AI_ADMIN_TAG, "Blog draft failed", e)
-                Result.failure(e)
-            }
+        draftBlogFromSource(source = null, topicOrNotes = topic, category = category)
+
+    /**
+     * Custom Any-Task PDF/Text Analyzer: Admin enters any prompt (flashcards, Hinglish explanation,
+     * checklist, viva Q&A, announcement, chapter summary, etc.) and Gemini builds it from the PDF.
+     */
+    suspend fun analyzeSourceWithCustomPrompt(
+        source: LoadedAdminSource?,
+        fallbackRawText: String,
+        subject: String,
+        adminPrompt: String
+    ): Result<AiCustomCreation> = withContext(Dispatchers.Default) {
+        val cleanPrompt = adminPrompt.trim()
+        val hasPdf = source?.isPdf == true
+        val hasText = (source?.extractedText?.isNotBlank() == true) || fallbackRawText.trim().length >= 5
+        if (!hasPdf && !hasText && cleanPrompt.length < 5) {
+            return@withContext Result.failure(IllegalArgumentException("Upload a PDF or enter instructions for AI."))
         }
+        if (cleanPrompt.length < 4) {
+            return@withContext Result.failure(IllegalArgumentException("Tell AI what you want to create from this PDF (e.g., 'Make Hinglish revision flashcards')."))
+        }
+        try {
+            val instruction = buildString {
+                appendLine("You are the Finzo Coaching AI Studio Assistant for Gmsisuccess Coaching Academy ($subject).")
+                appendLine("Follow the Admin's instruction accurately using the attached PDF/source content.")
+                appendLine("Keep the output clean plain text with clear headings and bullet points (avoid raw markdown symbols like ### or **).")
+                appendLine()
+                appendLine("ADMIN INSTRUCTION:")
+                appendLine(cleanPrompt.take(1200))
+            }
+            val promptContent = buildSourcePrompt(source, fallbackRawText, instruction)
+            val jsonStr = runStreamingContentWithFailover(primaryCustomModel, fallbackCustomModel, promptContent)
+            if (jsonStr.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("AI returned an empty response. Please try again."))
+            }
+            val json = JSONObject(jsonStr)
+            val title = json.optString("title", "$subject Custom Study Content").trim().take(120)
+            val summary = json.optString("summary", "").trim().take(260)
+            val content = json.optString("content", "").trim().take(12000)
+            val rawTarget = json.optString("suggestedTarget", "STUDY_NOTE").uppercase()
+            val target = if (rawTarget in setOf("STUDY_NOTE", "BLOG", "ANNOUNCEMENT", "TEXTBOOK_CHAPTER")) {
+                rawTarget
+            } else "STUDY_NOTE"
+
+            if (content.length < 20) {
+                return@withContext Result.failure(IllegalStateException("AI output was too short. Please try a clearer prompt."))
+            }
+            Result.success(
+                AiCustomCreation(
+                    title = title,
+                    summary = summary.ifBlank { content.take(180) },
+                    content = content,
+                    suggestedTarget = target
+                )
+            )
+        } catch (e: TimeoutCancellationException) {
+            Log.e(AI_ADMIN_TAG, "Custom PDF analysis timed out", e)
+            Result.failure(Exception("AI analysis timed out. Please try again."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(AI_ADMIN_TAG, "Custom PDF analysis failed", e)
+            Result.failure(e)
+        }
+    }
 }
