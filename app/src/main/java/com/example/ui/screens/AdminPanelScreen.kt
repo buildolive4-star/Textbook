@@ -118,6 +118,9 @@ import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.ErrorRed
+import com.example.ui.theme.FinzoCharcoal
+import com.example.ui.theme.FinzoYellow
+import com.example.ui.theme.FinzoYellowBright
 import com.example.ui.theme.NavyDark
 import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.RoyalPurple
@@ -370,7 +373,7 @@ fun AdminPanelScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.horizontalGradient(listOf(NavyDark, NavyPrimary, RoyalPurple)))
+                    .background(Brush.horizontalGradient(listOf(FinzoCharcoal, Color(0xFF2D2309), FinzoCharcoal)))
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Row(
@@ -378,14 +381,14 @@ fun AdminPanelScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (isMainAdmin) {
-                        AdminStatChip("Students", "${students.size}", ElectricCyan, Modifier.weight(1f))
-                        AdminStatChip("New Alerts", "$unreadAlertsCount", VividCoral, Modifier.weight(1f))
+                        AdminStatChip("Students", "${students.size}", FinzoYellow, Modifier.weight(1f))
+                        AdminStatChip("New Alerts", "$unreadAlertsCount", Color(0xFFFF7A7A), Modifier.weight(1f))
                     } else {
-                        AdminStatChip("Lectures", "${videoLectures.size}", ElectricCyan, Modifier.weight(1f))
-                        AdminStatChip("Live", "${liveClasses.size}", VividCoral, Modifier.weight(1f))
+                        AdminStatChip("Lectures", "${videoLectures.size}", FinzoYellow, Modifier.weight(1f))
+                        AdminStatChip("Live", "${liveClasses.size}", Color(0xFFFF7A7A), Modifier.weight(1f))
                     }
-                    AdminStatChip("Blogs", "${blogs.size}", EmeraldSecondary, Modifier.weight(1f))
-                    AdminStatChip("Tests", "${assessments.size}", AmberAccent, Modifier.weight(1f))
+                    AdminStatChip("Blogs", "${blogs.size}", Color(0xFF4ADE80), Modifier.weight(1f))
+                    AdminStatChip("Tests", "${assessments.size}", FinzoYellowBright, Modifier.weight(1f))
                 }
             }
 
@@ -952,15 +955,21 @@ private fun AdminStatChip(label: String, value: String, accent: Color, modifier:
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
-        color = Color.White.copy(alpha = 0.13f),
-        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.18f))
+        color = Color(0xFF28200B),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.48f))
     ) {
         Column(
             modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accent)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.88f))
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = accent)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
