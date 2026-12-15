@@ -27,6 +27,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
@@ -278,6 +279,133 @@ object AdminAiContentService {
         return withTimeout(FALLBACK_TIMEOUT_MS) { streamFrom(fallback) }
     }
 
+    private fun schemaString(desc: String): JSONObject =
+        JSONObject().put("type", "STRING").put("description", desc)
+
+    private fun schemaInt(desc: String): JSONObject =
+        JSONObject().put("type", "INTEGER").put("description", desc)
+
+    private fun schemaEnum(values: List<String>, desc: String): JSONObject =
+        JSONObject()
+            .put("type", "STRING")
+            .put("enum", JSONArray(values))
+            .put("description", desc)
+
+    private val mcqSchemaJson: JSONObject by lazy {
+        val questionProps = JSONObject()
+            .put("prompt", schemaString("The question stem"))
+            .put("casePassage", schemaString("Optional case study scenario passage if present, otherwise empty string"))
+            .put("type", schemaEnum(listOf("MCQ", "TRUE_FALSE", "CASE_STUDY"), "Question type"))
+            .put(
+                "options",
+                JSONObject()
+                    .put("type", "ARRAY")
+                    .put("items", JSONObject().put("type", "STRING"))
+                    .put("description", "2 to 4 answer options without leading A/B/C/D labels")
+            )
+            .put("correctIndex", schemaInt("0-based index of the correct option"))
+            .put("explanation", schemaString("Concise explanation of why the correct answer is right"))
+            .put("topic", schemaString("Short topic name such as Independence, Risk Management, Governance, Audit Evidence"))
+            .put("marks", schemaInt("Marks for this question, default 4"))
+
+        val questionItemObj = JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", questionProps)
+            .put("required", JSONArray(listOf("prompt", "type", "options", "correctIndex")))
+
+        JSONObject()
+            .put("type", "OBJECT")
+            .put(
+                "properties",
+                JSONObject().put(
+                    "questions",
+                    JSONObject()
+                        .put("type", "ARRAY")
+                        .put("items", questionItemObj)
+                        .put("description", "All extracted or generated exam questions")
+                )
+            )
+            .put("required", JSONArray(listOf("questions")))
+    }
+
+    private val blogSchemaJson: JSONObject by lazy {
+        JSONObject()
+            .put("type", "OBJECT")
+            .put(
+                "properties",
+                JSONObject()
+                    .put("title", schemaString("Catchy, professional coaching article title under 120 chars"))
+                    .put("summary", schemaString("2-sentence engaging summary under 300 chars"))
+                    .put("content", schemaString("Well-structured practical coaching article with numbered tips and checklist"))
+                    .put("readMinutes", schemaInt("Estimated reading time in minutes between 2 and 15"))
+            )
+            .put("required", JSONArray(listOf("title", "summary", "content", "readMinutes")))
+    }
+
+    private val studyNoteSchemaJson: JSONObject by lazy {
+        JSONObject()
+            .put("type", "OBJECT")
+            .put(
+                "properties",
+                JSONObject()
+                    .put("title", schemaString("Clear study material / chapter title under 120 chars"))
+                    .put("chapterTitle", schemaString("Short module or chapter subtitle under 80 chars"))
+                    .put("description", schemaString("1-2 sentence summary for students under 280 chars"))
+                    .put("contentBody", schemaString("Comprehensive, well-organized study notes, key concepts, formulas, examples, and exam takeaways"))
+            )
+            .put("required", JSONArray(listOf("title", "chapterTitle", "description", "contentBody")))
+    }
+
+    private val customCreationSchemaJson: JSONObject by lazy {
+        JSONObject()
+            .put("type", "OBJECT")
+            .put(
+                "properties",
+                JSONObject()
+                    .put("title", schemaString("Clear title for the generated output under 120 chars"))
+                    .put("summary", schemaString("Brief 1-2 line overview under 260 chars"))
+                    .put("content", schemaString("Complete plain-text formatted output fulfilling the admin instruction thoroughly"))
+                    .put(
+                        "suggestedTarget",
+                        schemaEnum(
+                            listOf("STUDY_NOTE", "BLOG", "ANNOUNCEMENT", "TEXTBOOK_CHAPTER"),
+                            "Best destination inside the Finzo app for this content"
+                        )
+                    )
+            )
+            .put("required", JSONArray(listOf("title", "summary", "content", "suggestedTarget")))
+    }
+
+    private suspend fun generateJsonFromSource(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        responseSchemaJson: JSONObject,
+        maxOutputTokens: Int,
+        source: LoadedAdminSource?,
+        fallbackRawText: String,
+        instructionText: String
+    ): String {
+        if (DirectGeminiApiClient.hasConfiguredApiKey()) {
+            val extraText = when {
+                source != null && !source.isPdf && source.extractedText.isNotBlank() ->
+                    source.extractedText
+                fallbackRawText.isNotBlank() ->
+                    fallbackRawText
+                else -> ""
+            }
+            val pdfBytes = if (source != null && source.isPdf) source.pdfBytes else null
+            return DirectGeminiApiClient.generateStructuredJson(
+                instructionText = instructionText,
+                extraText = extraText,
+                pdfBytes = pdfBytes,
+                responseSchema = responseSchemaJson,
+                maxOutputTokens = maxOutputTokens
+            )
+        }
+        val promptContent = buildSourcePrompt(source, fallbackRawText, instructionText)
+        return runStreamingContentWithFailover(primary, fallback, promptContent)
+    }
+
     private fun buildSourcePrompt(
         source: LoadedAdminSource?,
         fallbackRawText: String,
@@ -480,8 +608,15 @@ object AdminAiContentService {
                 }
             }
 
-            val promptContent = buildSourcePrompt(source, fallbackRawText, instruction)
-            val jsonStr = runStreamingContentWithFailover(primaryMcqModel, fallbackMcqModel, promptContent)
+            val jsonStr = generateJsonFromSource(
+                primary = primaryMcqModel,
+                fallback = fallbackMcqModel,
+                responseSchemaJson = mcqSchemaJson,
+                maxOutputTokens = 8192,
+                source = source,
+                fallbackRawText = fallbackRawText,
+                instructionText = instruction
+            )
             if (jsonStr.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("AI returned an empty response. Please try again."))
             }
@@ -581,8 +716,15 @@ object AdminAiContentService {
                     appendLine("- ADMIN SPECIFIC REQUEST: ${customInstructions.trim().take(500)}")
                 }
             }
-            val promptContent = buildSourcePrompt(source, fallbackRawText, instruction)
-            val jsonStr = runStreamingContentWithFailover(primaryStudyNoteModel, fallbackStudyNoteModel, promptContent)
+            val jsonStr = generateJsonFromSource(
+                primary = primaryStudyNoteModel,
+                fallback = fallbackStudyNoteModel,
+                responseSchemaJson = studyNoteSchemaJson,
+                maxOutputTokens = 8192,
+                source = source,
+                fallbackRawText = fallbackRawText,
+                instructionText = instruction
+            )
             if (jsonStr.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("AI returned an empty study note."))
             }
@@ -636,8 +778,15 @@ object AdminAiContentService {
                     appendLine("ADMIN SPECIFIC REQUEST: ${customInstructions.trim().take(400)}")
                 }
             }
-            val promptContent = buildSourcePrompt(source, topicOrNotes, instruction)
-            val jsonStr = runStreamingContentWithFailover(primaryBlogModel, fallbackBlogModel, promptContent)
+            val jsonStr = generateJsonFromSource(
+                primary = primaryBlogModel,
+                fallback = fallbackBlogModel,
+                responseSchemaJson = blogSchemaJson,
+                maxOutputTokens = 4096,
+                source = source,
+                fallbackRawText = topicOrNotes,
+                instructionText = instruction
+            )
             if (jsonStr.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("AI returned an empty blog draft."))
             }
@@ -702,8 +851,15 @@ object AdminAiContentService {
                 appendLine("ADMIN INSTRUCTION:")
                 appendLine(cleanPrompt.take(1200))
             }
-            val promptContent = buildSourcePrompt(source, fallbackRawText, instruction)
-            val jsonStr = runStreamingContentWithFailover(primaryCustomModel, fallbackCustomModel, promptContent)
+            val jsonStr = generateJsonFromSource(
+                primary = primaryCustomModel,
+                fallback = fallbackCustomModel,
+                responseSchemaJson = customCreationSchemaJson,
+                maxOutputTokens = 8192,
+                source = source,
+                fallbackRawText = fallbackRawText,
+                instructionText = instruction
+            )
             if (jsonStr.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("AI returned an empty response. Please try again."))
             }

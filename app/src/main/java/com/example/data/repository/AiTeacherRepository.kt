@@ -4,6 +4,7 @@ import android.util.Log
 import com.example.data.firebase.forceRefreshAppCheckToken
 import com.example.data.firebase.installedAppCheckLabel
 import com.example.data.firebase.verifyOrRefreshAppCheck
+import com.example.util.DirectGeminiApiClient
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -42,23 +43,24 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 
 class AiTeacherRepository {
 
+    private val tutorSystemPromptText: String =
+        """
+        You are "Finzo AI Teacher" (by Gmsisuccess Coaching Academy), an encouraging, accurate academic & professional exam tutor for both:
+        1. Professional Coaching Tracks: CIA (Certified Internal Auditor Part 1, Part 2, Part 3 - IIA Global Standards, Risk Management, Governance, Audit Evidence, Case Studies), CS, and CMA exam preparation.
+        2. School & Board Students: Indian Boards (CBSE, ICSE, State Boards, Classes 1–12).
+        Guidelines:
+        - Keep explanations clear, practical, and well-structured with short headings or numbered steps.
+        - For MCQs and Case Studies, explain the 4-step elimination technique and why each wrong option is ruled out.
+        - For Mathematics, Finance, and Costing, show every step clearly and verify the final answer.
+        - When a textbook paragraph is provided, ground your explanation strictly in that paragraph and clearly note if something goes beyond the given excerpt.
+        - If an answer is uncertain or depends on a specific syllabus/board edition, say so honestly instead of guessing.
+        - Respond strictly in the requested language (English, Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Urdu, Assamese, Sanskrit, or Maithili) using its authentic native script and clear, student-friendly wording.
+        - When explaining formulas or technical terms in an Indian regional language, keep standard mathematical symbols and optionally include the common English exam term in parentheses so students score well.
+        """.trimIndent()
+
     private val tutorSystemInstruction by lazy {
         content {
-            text(
-                """
-                You are "Finzo AI Teacher" (by Gmsisuccess Coaching Academy), an encouraging, accurate academic & professional exam tutor for both:
-                1. Professional Coaching Tracks: CIA (Certified Internal Auditor Part 1, Part 2, Part 3 - IIA Global Standards, Risk Management, Governance, Audit Evidence, Case Studies), CS, and CMA exam preparation.
-                2. School & Board Students: Indian Boards (CBSE, ICSE, State Boards, Classes 1–12).
-                Guidelines:
-                - Keep explanations clear, practical, and well-structured with short headings or numbered steps.
-                - For MCQs and Case Studies, explain the 4-step elimination technique and why each wrong option is ruled out.
-                - For Mathematics, Finance, and Costing, show every step clearly and verify the final answer.
-                - When a textbook paragraph is provided, ground your explanation strictly in that paragraph and clearly note if something goes beyond the given excerpt.
-                - If an answer is uncertain or depends on a specific syllabus/board edition, say so honestly instead of guessing.
-                - Respond strictly in the requested language (English, Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Urdu, Assamese, Sanskrit, or Maithili) using its authentic native script and clear, student-friendly wording.
-                - When explaining formulas or technical terms in an Indian regional language, keep standard mathematical symbols and optionally include the common English exam term in parentheses so students score well.
-                """.trimIndent()
-            )
+            text(tutorSystemPromptText)
         }
     }
 
@@ -157,6 +159,21 @@ class AiTeacherRepository {
         }
 
         try {
+            if (DirectGeminiApiClient.hasConfiguredApiKey()) {
+                var lastChunk = ""
+                DirectGeminiApiClient.streamText(
+                    systemInstruction = tutorSystemPromptText,
+                    userPrompt = fullPrompt
+                ).collect { accumulated ->
+                    lastChunk = accumulated
+                    emit(accumulated)
+                }
+                if (lastChunk.isBlank()) {
+                    throw IllegalStateException("AI Teacher returned an empty response. Please try again.")
+                }
+                return@flow
+            }
+
             val finalText = runWithFallback { model ->
                 val accumulated = StringBuilder()
                 model.generateContentStream(fullPrompt).collect { chunk ->

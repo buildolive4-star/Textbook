@@ -58,6 +58,7 @@ jobs:
       - name: Configure debug.keystore and .env
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IMGBB_API_KEY: ${{ secrets.IMGBB_API_KEY }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
@@ -81,6 +82,14 @@ jobs:
             echo "Generated fallback debug.keystore."
           fi
           : > .env
+          if [ -n "$GEMINI_API_KEY" ]; then
+            cleaned_gemini_key="$(printf '%s' "$GEMINI_API_KEY" | tr -d '[:space:]')"
+            cleaned_gemini_key="${cleaned_gemini_key#GEMINI_API_KEY=}"
+            printf 'GEMINI_API_KEY=%s\n' "$cleaned_gemini_key" >> .env
+            echo "Configured GEMINI_API_KEY in .env from GitHub Secret."
+          else
+            echo "::warning::GEMINI_API_KEY secret is not set; using .env.example default."
+          fi
           if [ -n "$IMGBB_API_KEY" ]; then
             cleaned_key="$(printf '%s' "$IMGBB_API_KEY" | tr -d '[:space:]')"
             cleaned_key="${cleaned_key#IMGBB_API_KEY=}"
