@@ -6,11 +6,14 @@ import com.example.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,33 +29,70 @@ private const val DEFAULT_KEY_PLACEHOLDER = "GEMINI_API_KEY_DEFAULT_VALUE"
 
 private data class GeminiModelSpec(
     val modelName: String,
-    val thinkingLevel: String?
+    val thinkingLevel: String?,
+    val useStreamingSse: Boolean
 )
 
-private val MODEL_FAILOVER_CHAIN = listOf(
-    GeminiModelSpec(modelName = "gemini-4-hydrogen", thinkingLevel = "LOW"),
-    GeminiModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = "LOW"),
-    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL"),
-    GeminiModelSpec(modelName = "gemini-flash-latest", thinkingLevel = null)
+/**
+ * Interactive chat chain across distinct Gemini serving pools:
+ * ultra-fast high-capacity flash-lite first, followed by GA flash + unary fallbacks
+ * so both mobile carrier SSE proxies and temporary HTTP 503 spikes fail over seamlessly.
+ */
+private val CHAT_MODEL_CHAIN = listOf(
+    GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = true),
+    GeminiModelSpec(modelName = "gemini-2.5-flash", thinkingLevel = null, useStreamingSse = true),
+    GeminiModelSpec(modelName = "gemini-2.0-flash", thinkingLevel = null, useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-flash-lite-latest", thinkingLevel = null, useStreamingSse = false)
+)
+
+/**
+ * Structured JSON & PDF analysis chain across independent Gemini serving pools.
+ * Ordering high-capacity PDF-capable models first avoids HTTP 503 high-demand spikes.
+ */
+private val STRUCTURED_MODEL_CHAIN = listOf(
+    GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-2.5-flash", thinkingLevel = null, useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-2.0-flash", thinkingLevel = null, useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-2.0-flash-lite", thinkingLevel = null, useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-4-hydrogen", thinkingLevel = "LOW", useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-flash-lite-latest", thinkingLevel = null, useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-flash-latest", thinkingLevel = null, useStreamingSse = false)
+)
+
+private val STRUCTURED_RECOVERY_CHAIN = listOf(
+    GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-2.0-flash", thinkingLevel = null, useStreamingSse = false)
 )
 
 /**
  * Direct Gemini Developer API client authenticated with `BuildConfig.GEMINI_API_KEY`
  * (via `x-goog-api-key` header, supporting both `AQ.` and `AIza` keys).
  *
- * Used automatically whenever a valid `GEMINI_API_KEY` is configured via GitHub Secrets
- * or AI Studio Secrets so sideloaded phone APKs work without Firebase App Check attestation.
+ * Uses `Accept-Encoding: identity` + Okio `BufferedSource` for unbuffered real-time SSE,
+ * tight per-attempt socket timeouts with cooperative `Call.cancel()`, and automatic multi-pool
+ * failover with backoff so slow/roaming networks and HTTP 503 spikes succeed reliably.
  */
 object DirectGeminiApiClient {
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
-    private val httpClient: OkHttpClient by lazy {
+    private val chatHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(45, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .callTimeout(90, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val structuredHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .readTimeout(55, TimeUnit.SECONDS)
+            .callTimeout(75, TimeUnit.SECONDS)
             .build()
     }
 
@@ -72,7 +112,8 @@ object DirectGeminiApiClient {
     fun hasConfiguredApiKey(): Boolean = resolvedApiKey().isNotEmpty()
 
     /**
-     * Streams a text reply using SSE (`:streamGenerateContent?alt=sse`) with automatic model failover.
+     * Streams a text reply using unbuffered SSE (`Accept-Encoding: identity` + Okio `BufferedSource`)
+     * with automatic failover to fast unary `:generateContent` if streaming stalls or fails.
      */
     fun streamText(
         systemInstruction: String,
@@ -84,47 +125,66 @@ object DirectGeminiApiClient {
         }
 
         var lastError: Exception? = null
-        for ((index, spec) in MODEL_FAILOVER_CHAIN.withIndex()) {
+        for ((index, spec) in CHAT_MODEL_CHAIN.withIndex()) {
             currentCoroutineContext().ensureActive()
             val accumulated = StringBuilder()
             var emittedAny = false
+            var activeCall: Call? = null
+            val cancelHandle = currentCoroutineContext().job.invokeOnCompletion {
+                activeCall?.cancel()
+            }
 
             try {
                 val payload = buildRequestPayload(
                     systemInstruction = systemInstruction,
                     userText = userPrompt,
-                    pdfBytes = null,
+                    base64Pdf = null,
                     responseSchema = null,
                     maxOutputTokens = 4096,
                     thinkingLevel = spec.thinkingLevel
                 )
-                val url = "$GEMINI_API_BASE/${spec.modelName}:streamGenerateContent?alt=sse"
-                val request = Request.Builder()
-                    .url(url)
+                val endpoint = if (spec.useStreamingSse) {
+                    "$GEMINI_API_BASE/${spec.modelName}:streamGenerateContent?alt=sse"
+                } else {
+                    "$GEMINI_API_BASE/${spec.modelName}:generateContent"
+                }
+                val requestBuilder = Request.Builder()
+                    .url(endpoint)
                     .header("x-goog-api-key", apiKey)
-                    .header("Accept", "text/event-stream")
+                    .header("Accept-Encoding", "identity")
                     .post(payload.toString().toRequestBody(jsonMediaType))
-                    .build()
 
-                httpClient.newCall(request).execute().use { response ->
+                if (spec.useStreamingSse) {
+                    requestBuilder.header("Accept", "text/event-stream")
+                }
+
+                val call = chatHttpClient.newCall(requestBuilder.build())
+                activeCall = call
+
+                var retryDelayMs = 0L
+                call.execute().use { response ->
                     if (!response.isSuccessful) {
                         val errBody = response.body?.string().orEmpty()
                         val apiErr = parseApiError(response.code, errBody)
-                        if (shouldFailover(response.code, errBody) && index < MODEL_FAILOVER_CHAIN.lastIndex) {
-                            Log.w(DIRECT_GEMINI_TAG, "Model ${spec.modelName} returned HTTP ${response.code}; failing over")
+                        if (shouldFailover(response.code, errBody) && index < CHAT_MODEL_CHAIN.lastIndex) {
+                            Log.w(DIRECT_GEMINI_TAG, "Chat model ${spec.modelName} HTTP ${response.code}; failing over")
                             lastError = apiErr
+                            if (response.code == 429 || response.code == 503) {
+                                retryDelayMs = 500L
+                            }
                             return@use
                         }
                         throw apiErr
                     }
 
                     val body = response.body
-                        ?: throw IOException("Empty streaming body from Gemini API.")
+                        ?: throw IOException("Empty response body from Gemini API.")
 
-                    body.charStream().buffered().use { reader ->
-                        var line: String? = reader.readLine()
-                        while (line != null) {
+                    if (spec.useStreamingSse) {
+                        val source = body.source()
+                        while (!source.exhausted()) {
                             currentCoroutineContext().ensureActive()
+                            val line = source.readUtf8Line() ?: break
                             val trimmed = line.trim()
                             if (trimmed.startsWith("data:")) {
                                 val dataPayload = trimmed.removePrefix("data:").trim()
@@ -137,7 +197,14 @@ object DirectGeminiApiClient {
                                     }
                                 }
                             }
-                            line = reader.readLine()
+                        }
+                    } else {
+                        val rawJson = body.string()
+                        val fullText = extractNonThoughtText(rawJson)
+                        if (fullText.isNotBlank()) {
+                            accumulated.append(fullText)
+                            emittedAny = true
+                            emit(fullText)
                         }
                     }
                 }
@@ -145,10 +212,14 @@ object DirectGeminiApiClient {
                 if (emittedAny && accumulated.isNotBlank()) {
                     return@flow
                 }
+                if (retryDelayMs > 0L) {
+                    delay(retryDelayMs)
+                }
                 if (lastError == null) {
                     lastError = IllegalStateException("AI returned an empty response. Please try again.")
                 }
             } catch (e: CancellationException) {
+                activeCall?.cancel()
                 throw e
             } catch (e: Exception) {
                 if (emittedAny) {
@@ -156,10 +227,12 @@ object DirectGeminiApiClient {
                 }
                 lastError = e
                 val retryable = e is IOException || isRetryableException(e)
-                if (!retryable || index == MODEL_FAILOVER_CHAIN.lastIndex) {
+                if (!retryable || index == CHAT_MODEL_CHAIN.lastIndex) {
                     throw e
                 }
-                Log.w(DIRECT_GEMINI_TAG, "Model ${spec.modelName} failed; trying next fallback", e)
+                Log.w(DIRECT_GEMINI_TAG, "Chat model ${spec.modelName} failed; trying next fallback", e)
+            } finally {
+                cancelHandle.dispose()
             }
         }
 
@@ -168,7 +241,7 @@ object DirectGeminiApiClient {
 
     /**
      * Generates structured JSON (supporting optional inline PDF bytes up to 18 MB)
-     * using `:generateContent` with automatic model failover.
+     * using `:generateContent` with automatic model failover and cooperative cancellation.
      */
     suspend fun generateStructuredJson(
         instructionText: String,
@@ -182,6 +255,13 @@ object DirectGeminiApiClient {
             throw IllegalStateException("GEMINI_API_KEY is not configured.")
         }
 
+        // Encode inline PDF once so multi-model failover does not re-allocate Base64 memory
+        val encodedPdf = if (pdfBytes != null && pdfBytes.isNotEmpty()) {
+            Base64.encodeToString(pdfBytes, Base64.NO_WRAP)
+        } else {
+            null
+        }
+
         val combinedText = buildString {
             appendLine(instructionText.trim())
             if (extraText.isNotBlank()) {
@@ -191,14 +271,29 @@ object DirectGeminiApiClient {
             }
         }
 
+        val attemptPlan = STRUCTURED_MODEL_CHAIN + STRUCTURED_RECOVERY_CHAIN
         var lastError: Exception? = null
-        for ((index, spec) in MODEL_FAILOVER_CHAIN.withIndex()) {
+        var sawHighDemandSpike = false
+
+        for ((index, spec) in attemptPlan.withIndex()) {
             currentCoroutineContext().ensureActive()
+            if (index == STRUCTURED_MODEL_CHAIN.size) {
+                if (!sawHighDemandSpike) break
+                Log.w(DIRECT_GEMINI_TAG, "All pools hit transient spike; waiting 2s for recovery pass")
+                delay(2_000L)
+                currentCoroutineContext().ensureActive()
+            }
+
+            var activeCall: Call? = null
+            val cancelHandle = currentCoroutineContext().job.invokeOnCompletion {
+                activeCall?.cancel()
+            }
+            var retryDelayMs = 0L
             try {
                 val payload = buildRequestPayload(
                     systemInstruction = null,
                     userText = combinedText,
-                    pdfBytes = pdfBytes,
+                    base64Pdf = encodedPdf,
                     responseSchema = responseSchema,
                     maxOutputTokens = maxOutputTokens,
                     thinkingLevel = spec.thinkingLevel
@@ -207,15 +302,23 @@ object DirectGeminiApiClient {
                 val request = Request.Builder()
                     .url(url)
                     .header("x-goog-api-key", apiKey)
+                    .header("Accept-Encoding", "identity")
                     .post(payload.toString().toRequestBody(jsonMediaType))
                     .build()
 
-                val responseText = httpClient.newCall(request).execute().use { response ->
+                val call = structuredHttpClient.newCall(request)
+                activeCall = call
+
+                val responseText = call.execute().use { response ->
                     val rawBody = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
                         val apiErr = parseApiError(response.code, rawBody)
-                        if (shouldFailover(response.code, rawBody) && index < MODEL_FAILOVER_CHAIN.lastIndex) {
-                            Log.w(DIRECT_GEMINI_TAG, "Model ${spec.modelName} returned HTTP ${response.code}; failing over")
+                        if (response.code == 429 || response.code == 503) {
+                            sawHighDemandSpike = true
+                            retryDelayMs = 600L
+                        }
+                        if (shouldFailover(response.code, rawBody) && index < attemptPlan.lastIndex) {
+                            Log.w(DIRECT_GEMINI_TAG, "Structured model ${spec.modelName} HTTP ${response.code}; failing over")
                             lastError = apiErr
                             return@use null
                         }
@@ -227,18 +330,24 @@ object DirectGeminiApiClient {
                 if (!responseText.isNullOrBlank()) {
                     return@withContext cleanJsonPayload(responseText)
                 }
+                if (retryDelayMs > 0L && index < attemptPlan.lastIndex) {
+                    delay(retryDelayMs)
+                }
                 if (lastError == null) {
                     lastError = IllegalStateException("AI returned an empty JSON response. Please try again.")
                 }
             } catch (e: CancellationException) {
+                activeCall?.cancel()
                 throw e
             } catch (e: Exception) {
                 lastError = e
                 val retryable = e is IOException || isRetryableException(e)
-                if (!retryable || index == MODEL_FAILOVER_CHAIN.lastIndex) {
+                if (!retryable || index == attemptPlan.lastIndex) {
                     throw e
                 }
                 Log.w(DIRECT_GEMINI_TAG, "Structured call failed on ${spec.modelName}; failing over", e)
+            } finally {
+                cancelHandle.dispose()
             }
         }
 
@@ -248,14 +357,13 @@ object DirectGeminiApiClient {
     private fun buildRequestPayload(
         systemInstruction: String?,
         userText: String,
-        pdfBytes: ByteArray?,
+        base64Pdf: String?,
         responseSchema: JSONObject?,
         maxOutputTokens: Int,
         thinkingLevel: String?
     ): JSONObject {
         val parts = JSONArray()
-        if (pdfBytes != null && pdfBytes.isNotEmpty()) {
-            val base64Pdf = Base64.encodeToString(pdfBytes, Base64.NO_WRAP)
+        if (!base64Pdf.isNullOrEmpty()) {
             parts.put(
                 JSONObject().put(
                     "inline_data",
