@@ -23,6 +23,9 @@ private const val DUMMY_TOKEN_PREFIX = "eyJlcnJvciI"
 private var installedProviderMode: String? = null
 
 @Volatile
+private var installedDebugToken: String? = null
+
+@Volatile
 var installedAppCheckLabel: String = "Uninitialized"
     private set
 
@@ -51,12 +54,20 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     .putString(LAST_INTENT_TOKEN_KEY, intentToken)
                     .commit()
                 Log.d(TAG, "App Check debug secret configured successfully.")
-                installDebugProvider(mode = "DEBUG_INTENT", label = "Debug Token (Intent)")
+                installDebugProvider(
+                    mode = "DEBUG_INTENT",
+                    label = "Debug Token (Intent)",
+                    token = intentToken
+                )
             } else {
                 val trustedToken = prefs.getString(LAST_INTENT_TOKEN_KEY, null)
                 val savedSecret = prefs.getString(DEBUG_SECRET_KEY, null)
                 if (!trustedToken.isNullOrEmpty() && trustedToken == savedSecret) {
-                    installDebugProvider(mode = "DEBUG_SAVED", label = "Debug Token (Saved)")
+                    installDebugProvider(
+                        mode = "DEBUG_SAVED",
+                        label = "Debug Token (Saved)",
+                        token = trustedToken
+                    )
                 } else {
                     // Physical Android phones running exported app-debug.apk have no emulator debug token.
                     // Clear any stale auto-generated debug UUID and attest via reCAPTCHA Enterprise.
@@ -65,7 +76,11 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     }
                     Log.i(TAG, "No emulator debug token; installing reCAPTCHA App Check provider.")
                     if (!installRecaptchaProvider(appContext)) {
-                        installDebugProvider(mode = "DEBUG_FALLBACK", label = "Debug Fallback")
+                        installDebugProvider(
+                            mode = "DEBUG_FALLBACK",
+                            label = "Debug Fallback",
+                            token = null
+                        )
                         Log.w(TAG, "reCAPTCHA key missing; fell back to DebugAppCheckProviderFactory.")
                     }
                 }
@@ -80,13 +95,15 @@ fun configureAppCheck(context: Context, intent: Intent?) {
     }
 }
 
-private fun installDebugProvider(mode: String, label: String) {
-    if (installedProviderMode == mode) return
+private fun installDebugProvider(mode: String, label: String, token: String?) {
+    if (installedProviderMode == mode && installedDebugToken == token) return
     val appCheck = FirebaseAppCheck.getInstance()
     appCheck.setTokenAutoRefreshEnabled(true)
     appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
     installedProviderMode = mode
+    installedDebugToken = token
     installedAppCheckLabel = label
+    lastAppCheckError = null
     Log.d(TAG, "DebugAppCheckProviderFactory installed ($label).")
 }
 
@@ -108,13 +125,24 @@ private fun installRecaptchaProvider(context: Context): Boolean {
         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
     )
     installedProviderMode = "RECAPTCHA"
+    installedDebugToken = null
     installedAppCheckLabel = "reCAPTCHA Enterprise"
+    lastAppCheckError = null
     Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
     return true
 }
 
 @Volatile
 private var lastAppCheckError: String? = null
+
+private fun formatAppCheckError(prefix: String, reason: String): String {
+    val lower = reason.lowercase()
+    return if ("403" in lower || "attestation" in lower) {
+        "$prefix ($installedAppCheckLabel): $reason\n\nHint: Sideloaded debug APKs on phones are blocked by Google App Check attestation. Test in AI Studio Emulator or install a Play-distributed Release build."
+    } else {
+        "$prefix ($installedAppCheckLabel): $reason"
+    }
+}
 
 /**
  * Ensures an App Check token is obtainable before invoking Firebase AI Logic.
@@ -137,7 +165,7 @@ suspend fun verifyOrRefreshAppCheck(): Result<String> {
         val effectiveReason = lastAppCheckError ?: rawReason
         Log.e(TAG, "App Check token failed ($installedAppCheckLabel): $effectiveReason", err)
         Result.failure(
-            IllegalStateException("App Check failed ($installedAppCheckLabel): $effectiveReason", err)
+            IllegalStateException(formatAppCheckError("App Check failed", effectiveReason), err)
         )
     } catch (e: Exception) {
         val rawReason = e.localizedMessage ?: e.javaClass.simpleName
@@ -147,7 +175,7 @@ suspend fun verifyOrRefreshAppCheck(): Result<String> {
         val effectiveReason = lastAppCheckError ?: rawReason
         Log.e(TAG, "verifyOrRefreshAppCheck failed ($installedAppCheckLabel): $effectiveReason", e)
         Result.failure(
-            IllegalStateException("App Check failed ($installedAppCheckLabel): $effectiveReason", e)
+            IllegalStateException(formatAppCheckError("App Check failed", effectiveReason), e)
         )
     }
 }
@@ -166,14 +194,14 @@ suspend fun forceRefreshAppCheckToken(): Result<String> {
             }
             val effectiveReason = lastAppCheckError ?: rawReason
             Result.failure(
-                IllegalStateException("App Check refresh failed ($installedAppCheckLabel): $effectiveReason", err)
+                IllegalStateException(formatAppCheckError("App Check refresh failed", effectiveReason), err)
             )
         }
     } catch (e: Exception) {
         val rawReason = e.localizedMessage ?: e.javaClass.simpleName
         Result.failure(
             IllegalStateException(
-                "App Check refresh failed ($installedAppCheckLabel): ${lastAppCheckError ?: rawReason}",
+                formatAppCheckError("App Check refresh failed", lastAppCheckError ?: rawReason),
                 e
             )
         )
