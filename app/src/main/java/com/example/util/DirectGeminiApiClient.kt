@@ -34,36 +34,38 @@ private data class GeminiModelSpec(
 )
 
 /**
- * Interactive chat chain across distinct Gemini serving pools:
- * ultra-fast high-capacity flash-lite first, followed by GA flash + unary fallbacks
+ * Interactive chat chain across active Gemini serving pools:
+ * fast flash-lite & Google's recommended gemini-3.8-flash first, with unary fallbacks
  * so both mobile carrier SSE proxies and temporary HTTP 503 spikes fail over seamlessly.
  */
 private val CHAT_MODEL_CHAIN = listOf(
-    GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = true),
-    GeminiModelSpec(modelName = "gemini-2.5-flash", thinkingLevel = null, useStreamingSse = true),
-    GeminiModelSpec(modelName = "gemini-2.0-flash", thinkingLevel = null, useStreamingSse = false),
-    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = false),
-    GeminiModelSpec(modelName = "gemini-flash-lite-latest", thinkingLevel = null, useStreamingSse = false)
+    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = true),
+    GeminiModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = "LOW", useStreamingSse = true),
+    GeminiModelSpec(modelName = "gemini-4-hydrogen", thinkingLevel = "LOW", useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-flash-latest", thinkingLevel = null, useStreamingSse = false)
 )
 
 /**
- * Structured JSON & PDF analysis chain across independent Gemini serving pools.
- * Ordering high-capacity PDF-capable models first avoids HTTP 503 high-demand spikes.
+ * Structured JSON & PDF analysis chain across active, independent Gemini serving pools.
+ * Starts with Google's recommended `gemini-3.8-flash` and spans separate Lite / 4.x / Pro / 2.5 pools
+ * to bypass temporary HTTP 503 high-demand spikes cleanly.
  */
 private val STRUCTURED_MODEL_CHAIN = listOf(
-    GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = false),
-    GeminiModelSpec(modelName = "gemini-2.5-flash", thinkingLevel = null, useStreamingSse = false),
-    GeminiModelSpec(modelName = "gemini-2.0-flash", thinkingLevel = null, useStreamingSse = false),
-    GeminiModelSpec(modelName = "gemini-2.0-flash-lite", thinkingLevel = null, useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = "LOW", useStreamingSse = false),
     GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = false),
     GeminiModelSpec(modelName = "gemini-4-hydrogen", thinkingLevel = "LOW", useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-4-argon", thinkingLevel = "LOW", useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-2.5-flash", thinkingLevel = null, useStreamingSse = false),
     GeminiModelSpec(modelName = "gemini-flash-lite-latest", thinkingLevel = null, useStreamingSse = false),
     GeminiModelSpec(modelName = "gemini-flash-latest", thinkingLevel = null, useStreamingSse = false)
 )
 
 private val STRUCTURED_RECOVERY_CHAIN = listOf(
-    GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = false),
-    GeminiModelSpec(modelName = "gemini-2.0-flash", thinkingLevel = null, useStreamingSse = false)
+    GeminiModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = "LOW", useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-4-hydrogen", thinkingLevel = "LOW", useStreamingSse = false)
 )
 
 /**
@@ -273,14 +275,15 @@ object DirectGeminiApiClient {
 
         val attemptPlan = STRUCTURED_MODEL_CHAIN + STRUCTURED_RECOVERY_CHAIN
         var lastError: Exception? = null
+        var primaryHighDemandError: Exception? = null
         var sawHighDemandSpike = false
 
         for ((index, spec) in attemptPlan.withIndex()) {
             currentCoroutineContext().ensureActive()
             if (index == STRUCTURED_MODEL_CHAIN.size) {
                 if (!sawHighDemandSpike) break
-                Log.w(DIRECT_GEMINI_TAG, "All pools hit transient spike; waiting 2s for recovery pass")
-                delay(2_000L)
+                Log.w(DIRECT_GEMINI_TAG, "All pools hit transient spike; waiting 3s for recovery pass")
+                delay(3_000L)
                 currentCoroutineContext().ensureActive()
             }
 
@@ -315,11 +318,16 @@ object DirectGeminiApiClient {
                         val apiErr = parseApiError(response.code, rawBody)
                         if (response.code == 429 || response.code == 503) {
                             sawHighDemandSpike = true
-                            retryDelayMs = 600L
+                            if (primaryHighDemandError == null) {
+                                primaryHighDemandError = apiErr
+                            }
+                            retryDelayMs = 800L
                         }
                         if (shouldFailover(response.code, rawBody) && index < attemptPlan.lastIndex) {
                             Log.w(DIRECT_GEMINI_TAG, "Structured model ${spec.modelName} HTTP ${response.code}; failing over")
-                            lastError = apiErr
+                            if (response.code != 404 || lastError == null) {
+                                lastError = apiErr
+                            }
                             return@use null
                         }
                         throw apiErr
@@ -340,10 +348,12 @@ object DirectGeminiApiClient {
                 activeCall?.cancel()
                 throw e
             } catch (e: Exception) {
-                lastError = e
+                if (lastError == null || "404" !in e.message.orEmpty()) {
+                    lastError = e
+                }
                 val retryable = e is IOException || isRetryableException(e)
                 if (!retryable || index == attemptPlan.lastIndex) {
-                    throw e
+                    throw primaryHighDemandError ?: lastError ?: e
                 }
                 Log.w(DIRECT_GEMINI_TAG, "Structured call failed on ${spec.modelName}; failing over", e)
             } finally {
@@ -351,7 +361,7 @@ object DirectGeminiApiClient {
             }
         }
 
-        throw lastError ?: IllegalStateException("AI generation failed. Please try again.")
+        throw primaryHighDemandError ?: lastError ?: IllegalStateException("AI generation failed. Please try again.")
     }
 
     private fun buildRequestPayload(
