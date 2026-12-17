@@ -576,108 +576,165 @@ object AdminAiContentService {
     }
 
     /**
-     * Extracts existing MCQs OR generates new exam-grade MCQs (MCQ, True/False, Case Study)
-     * directly from an uploaded PDF, Word doc, or pasted text.
+     * Generates or extracts the EXACT requested number of exam-grade MCQs (1 to 50)
+     * from copy-pasted study content, notes, chapters, or raw questions.
+     * Automatically batches >10 MCQs into fast <=10-question chunks to avoid timeouts and 503 spikes.
      */
     suspend fun generateOrExtractMcqs(
         source: LoadedAdminSource?,
         fallbackRawText: String,
         defaultTopic: String,
         requestedCount: Int = 10,
-        customInstructions: String = ""
+        customInstructions: String = "",
+        onProgress: (generatedSoFar: Int, target: Int) -> Unit = { _, _ -> }
     ): Result<List<QuestionItem>> = withContext(Dispatchers.Default) {
+        val textContent = when {
+            fallbackRawText.trim().length >= 10 -> fallbackRawText.trim()
+            source?.extractedText?.trim().orEmpty().length >= 10 -> source!!.extractedText.trim()
+            else -> ""
+        }
         val hasPdf = source?.isPdf == true
-        val hasText = (source?.extractedText?.isNotBlank() == true) || fallbackRawText.trim().length >= 15
-        if (!hasPdf && !hasText) {
+        if (!hasPdf && textContent.isBlank()) {
             return@withContext Result.failure(
-                IllegalArgumentException("Please select a PDF / Word file or paste source text first.")
+                IllegalArgumentException("Please paste your study content or topic text first (at least 10 characters).")
             )
         }
-        val safeCount = requestedCount.coerceIn(3, 25)
+        val targetCount = requestedCount.coerceIn(1, 50)
+        val collected = mutableListOf<QuestionItem>()
+        val seenPrompts = HashSet<String>()
+
         try {
-            val instruction = buildString {
-                appendLine("You are an expert exam question author & parser for Finzo / Gmsisuccess Coaching Academy (CIA, CS, CMA, and School Boards).")
-                appendLine("Analyze the provided PDF document and/or text carefully.")
-                appendLine("- If the source already contains MCQs, extract them accurately with their options and answer keys (strip A./B./C./D. prefixes).")
-                appendLine("- If the source is a study guide, chapter, textbook, or notes without pre-written MCQs, CREATE $safeCount high-quality exam-level questions directly grounded in the document.")
-                appendLine("- Include a mix of MCQ, TRUE_FALSE, and CASE_STUDY (put scenario passage in casePassage) where appropriate.")
-                appendLine("- Every question MUST have 2 to 4 clear options, an accurate 0-based correctIndex, and a concise 1-2 sentence explanation.")
-                appendLine("- Default topic if unclear: ${defaultTopic.ifBlank { "General" }}. Default marks: 4. Maximum questions: $safeCount.")
-                if (customInstructions.isNotBlank()) {
-                    appendLine("- ADMIN SPECIFIC REQUEST: ${customInstructions.trim().take(500)}")
+            val maxBatches = ((targetCount + 9) / 10) + 1 // extra 1 top-up pass if needed
+            var batchIndex = 0
+            while (collected.size < targetCount && batchIndex < maxBatches) {
+                currentCoroutineContext().ensureActive()
+                val remaining = targetCount - collected.size
+                val batchSize = remaining.coerceAtMost(10)
+                batchIndex++
+
+                val alreadyCoveredSummary = if (collected.isNotEmpty()) {
+                    collected.takeLast(20).mapIndexed { i, q -> "${i + 1}. ${q.prompt.take(90)}" }.joinToString("\n")
+                } else {
+                    ""
                 }
-            }
 
-            val jsonStr = generateJsonFromSource(
-                primary = primaryMcqModel,
-                fallback = fallbackMcqModel,
-                responseSchemaJson = mcqSchemaJson,
-                maxOutputTokens = 8192,
-                source = source,
-                fallbackRawText = fallbackRawText,
-                instructionText = instruction
-            )
-            if (jsonStr.isBlank()) {
-                return@withContext Result.failure(IllegalStateException("AI returned an empty response. Please try again."))
-            }
-
-            val root = JSONObject(jsonStr)
-            val arr = root.optJSONArray("questions")
-                ?: return@withContext Result.failure(IllegalStateException("Could not extract or generate questions from this source."))
-
-            val result = mutableListOf<QuestionItem>()
-            for (i in 0 until arr.length().coerceAtMost(30)) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val promptText = obj.optString("prompt", "").trim().take(480)
-                if (promptText.length < 4) continue
-                val optsJson = obj.optJSONArray("options")
-                val options = mutableListOf<String>()
-                if (optsJson != null) {
-                    for (j in 0 until optsJson.length().coerceAtMost(4)) {
-                        val opt = optsJson.optString(j, "").trim().take(180)
-                        if (opt.isNotBlank()) options.add(opt)
+                val instruction = buildString {
+                    appendLine("You are an expert exam question author for Finzo / Gmsisuccess Coaching Academy (CIA, CS, CMA, and School Boards).")
+                    appendLine("Read the pasted study content carefully and generate EXACTLY $batchSize distinct, high-quality exam MCQs grounded in that content.")
+                    appendLine("STRICT RULES:")
+                    appendLine("- Return ONLY a valid JSON object matching: {\"questions\": [{\"prompt\": \"...\", \"casePassage\": \"\", \"type\": \"MCQ\", \"options\": [\"opt1\", \"opt2\", \"opt3\", \"opt4\"], \"correctIndex\": 0, \"explanation\": \"...\", \"topic\": \"...\", \"marks\": 4}]}")
+                    appendLine("- Generate EXACTLY $batchSize items inside the \"questions\" array.")
+                    appendLine("- If the pasted content already contains MCQs, extract them accurately (strip A./B./C./D. prefixes) and create additional exam MCQs if needed to reach $batchSize.")
+                    appendLine("- Mix conceptual MCQ, TRUE_FALSE, and CASE_STUDY (put scenario passage in casePassage) where helpful.")
+                    appendLine("- Every question MUST have 4 clear options (2 for TRUE_FALSE), an accurate 0-based correctIndex, and a crisp 1-2 sentence explanation.")
+                    appendLine("- Default topic: ${defaultTopic.ifBlank { "General" }}. Default marks: 4.")
+                    if (customInstructions.isNotBlank()) {
+                        appendLine("- ADMIN SPECIFIC REQUEST: ${customInstructions.trim().take(500)}")
+                    }
+                    if (alreadyCoveredSummary.isNotBlank()) {
+                        appendLine("- DO NOT REPEAT any of these already generated questions; create fresh, different questions:")
+                        appendLine(alreadyCoveredSummary)
                     }
                 }
-                if (options.size < 2) continue
-                val rawType = obj.optString("type", "MCQ").uppercase()
-                val safeType = if (rawType in setOf("MCQ", "TRUE_FALSE", "CASE_STUDY")) rawType else "MCQ"
-                val safeCorrect = obj.optInt("correctIndex", 0).coerceIn(0, options.lastIndex)
-                val casePassage = obj.optString("casePassage", "").trim().take(1200)
-                val explanation = obj.optString("explanation", "Review the relevant standard/concept carefully.").trim().take(580)
-                val topic = obj.optString("topic", defaultTopic).trim().ifBlank { defaultTopic.ifBlank { "General" } }.take(60)
-                val marks = obj.optInt("marks", 4).coerceIn(1, 20)
 
-                result.add(
-                    QuestionItem(
-                        prompt = promptText,
-                        type = safeType,
-                        casePassage = casePassage,
-                        options = options,
-                        correctIndex = safeCorrect.toLong(),
-                        explanation = explanation,
-                        topic = topic,
-                        marks = marks.toLong()
-                    )
+                val jsonStr = generateJsonFromSource(
+                    primary = primaryMcqModel,
+                    fallback = fallbackMcqModel,
+                    responseSchemaJson = mcqSchemaJson,
+                    maxOutputTokens = 6144,
+                    source = if (hasPdf) source else null,
+                    fallbackRawText = textContent,
+                    instructionText = instruction
                 )
+                if (jsonStr.isBlank()) {
+                    if (collected.isNotEmpty()) break
+                    return@withContext Result.failure(IllegalStateException("AI returned an empty response. Please try again."))
+                }
+
+                val parsedBatch = parseMcqItemsFromJson(jsonStr, defaultTopic, limit = batchSize + 2)
+                var addedInBatch = 0
+                for (item in parsedBatch) {
+                    if (collected.size >= targetCount) break
+                    val normKey = item.prompt.lowercase().replace(Regex("[^a-z0-9]"), "").take(80)
+                    if (normKey.isNotEmpty() && seenPrompts.add(normKey)) {
+                        collected.add(item)
+                        addedInBatch++
+                    }
+                }
+                onProgress(collected.size, targetCount)
+                if (addedInBatch == 0) break
             }
 
-            if (result.isEmpty()) {
-                return@withContext Result.failure(IllegalStateException("No valid MCQs could be generated. Try giving clearer instructions or a smaller PDF."))
+            if (collected.isEmpty()) {
+                return@withContext Result.failure(IllegalStateException("No valid MCQs could be generated. Please paste clearer study content and try again."))
             }
-            Result.success(result)
+            Result.success(collected.take(targetCount))
         } catch (e: TimeoutCancellationException) {
-            Log.e(AI_ADMIN_TAG, "PDF/Text MCQ generation timed out", e)
-            Result.failure(Exception("AI analysis timed out. Try requesting 5–10 questions or a smaller PDF."))
+            Log.e(AI_ADMIN_TAG, "Text MCQ generation timed out", e)
+            if (collected.isNotEmpty()) {
+                Result.success(collected.take(targetCount))
+            } else {
+                Result.failure(Exception("AI took too long to respond. Please check your internet and try again."))
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(AI_ADMIN_TAG, "PDF/Text MCQ generation failed", e)
-            Result.failure(e)
+            Log.e(AI_ADMIN_TAG, "Text MCQ generation failed", e)
+            if (collected.size >= (targetCount / 2).coerceAtLeast(3)) {
+                Result.success(collected.take(targetCount))
+            } else {
+                Result.failure(e)
+            }
         }
     }
 
+    private fun parseMcqItemsFromJson(
+        jsonStr: String,
+        defaultTopic: String,
+        limit: Int
+    ): List<QuestionItem> {
+        val root = JSONObject(jsonStr)
+        val arr = root.optJSONArray("questions") ?: return emptyList()
+        val result = mutableListOf<QuestionItem>()
+        for (i in 0 until arr.length().coerceAtMost(limit)) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val promptText = obj.optString("prompt", "").trim().take(480)
+            if (promptText.length < 4) continue
+            val optsJson = obj.optJSONArray("options")
+            val options = mutableListOf<String>()
+            if (optsJson != null) {
+                for (j in 0 until optsJson.length().coerceAtMost(4)) {
+                    val opt = optsJson.optString(j, "").trim().take(180)
+                    if (opt.isNotBlank()) options.add(opt)
+                }
+            }
+            if (options.size < 2) continue
+            val rawType = obj.optString("type", "MCQ").uppercase()
+            val safeType = if (rawType in setOf("MCQ", "TRUE_FALSE", "CASE_STUDY")) rawType else "MCQ"
+            val safeCorrect = obj.optInt("correctIndex", 0).coerceIn(0, options.lastIndex)
+            val casePassage = obj.optString("casePassage", "").trim().take(1200)
+            val explanation = obj.optString("explanation", "Review the relevant standard/concept carefully.").trim().take(580)
+            val topic = obj.optString("topic", defaultTopic).trim().ifBlank { defaultTopic.ifBlank { "General" } }.take(60)
+            val marks = obj.optInt("marks", 4).coerceIn(1, 20)
+
+            result.add(
+                QuestionItem(
+                    prompt = promptText,
+                    type = safeType,
+                    casePassage = casePassage,
+                    options = options,
+                    correctIndex = safeCorrect.toLong(),
+                    explanation = explanation,
+                    topic = topic,
+                    marks = marks.toLong()
+                )
+            )
+        }
+        return result
+    }
+
     /**
-     * Backward-compatible helper for raw text / Word MCQ extraction.
+     * Backward-compatible helper for raw text MCQ extraction.
      */
     suspend fun extractMcqsFromRawText(
         rawText: String,
@@ -703,15 +760,16 @@ object AdminAiContentService {
         val hasPdf = source?.isPdf == true
         val hasText = (source?.extractedText?.isNotBlank() == true) || fallbackRawText.trim().length >= 10
         if (!hasPdf && !hasText) {
-            return@withContext Result.failure(IllegalArgumentException("Upload a PDF/Word file or paste topic text first."))
+            return@withContext Result.failure(IllegalArgumentException("Please paste your topic or study content first."))
         }
         try {
             val instruction = buildString {
                 appendLine("You are the Head Faculty author for Gmsisuccess / Finzo Coaching Academy.")
-                appendLine("Analyze the uploaded PDF/source document and create high-impact $noteCategory for $subject students.")
+                appendLine("Analyze the provided study content and create high-impact $noteCategory for $subject students.")
                 appendLine("Requirements:")
-                appendLine("- Output clean, readable plain text (no raw markdown ### or **). Use clear numbered headings and bullet points.")
-                appendLine("- Capture key definitions, standards, formulas, step-by-step rules, and exam traps from the document.")
+                appendLine("- Return ONLY a valid JSON object: {\"title\": \"...\", \"chapterTitle\": \"...\", \"description\": \"...\", \"contentBody\": \"...\"}")
+                appendLine("- Output clean, readable plain text inside contentBody (no raw markdown ### or **). Use clear numbered headings and bullet points.")
+                appendLine("- Capture key definitions, standards, formulas, step-by-step rules, and exam traps.")
                 if (customInstructions.isNotBlank()) {
                     appendLine("- ADMIN SPECIFIC REQUEST: ${customInstructions.trim().take(500)}")
                 }
@@ -767,12 +825,13 @@ object AdminAiContentService {
         val hasPdf = source?.isPdf == true
         val hasText = (source?.extractedText?.isNotBlank() == true) || topicOrNotes.trim().length >= 3
         if (!hasPdf && !hasText) {
-            return@withContext Result.failure(IllegalArgumentException("Upload a PDF or enter a blog topic first."))
+            return@withContext Result.failure(IllegalArgumentException("Please paste content or enter a blog topic first."))
         }
         try {
             val instruction = buildString {
                 appendLine("You are the senior academic faculty writer for Gmsisuccess / Finzo Coaching Academy (Goregaon West, Mumbai).")
-                appendLine("Write a high-value, practical coaching blog article for $category exam students based on the attached PDF/topic.")
+                appendLine("Write a high-value, practical coaching blog article for $category exam students based on the provided content/topic.")
+                appendLine("Return ONLY a valid JSON object: {\"title\": \"...\", \"summary\": \"...\", \"content\": \"...\", \"readMinutes\": 5}")
                 appendLine("Make it crisp, motivating, actionable, with clear numbered sections and exam-day takeaways. Keep content plain text with clean line breaks (no raw markdown symbols like ### or **).")
                 if (customInstructions.isNotBlank()) {
                     appendLine("ADMIN SPECIFIC REQUEST: ${customInstructions.trim().take(400)}")
@@ -837,15 +896,16 @@ object AdminAiContentService {
         val hasPdf = source?.isPdf == true
         val hasText = (source?.extractedText?.isNotBlank() == true) || fallbackRawText.trim().length >= 5
         if (!hasPdf && !hasText && cleanPrompt.length < 5) {
-            return@withContext Result.failure(IllegalArgumentException("Upload a PDF or enter instructions for AI."))
+            return@withContext Result.failure(IllegalArgumentException("Please paste study content or enter instructions for AI."))
         }
         if (cleanPrompt.length < 4) {
-            return@withContext Result.failure(IllegalArgumentException("Tell AI what you want to create from this PDF (e.g., 'Make Hinglish revision flashcards')."))
+            return@withContext Result.failure(IllegalArgumentException("Tell AI what you want to create from this content (e.g., 'Make Hinglish revision flashcards')."))
         }
         try {
             val instruction = buildString {
                 appendLine("You are the Finzo Coaching AI Studio Assistant for Gmsisuccess Coaching Academy ($subject).")
-                appendLine("Follow the Admin's instruction accurately using the attached PDF/source content.")
+                appendLine("Follow the Admin's instruction accurately using the pasted study content.")
+                appendLine("Return ONLY a valid JSON object: {\"title\": \"...\", \"summary\": \"...\", \"content\": \"...\", \"suggestedTarget\": \"STUDY_NOTE\"}")
                 appendLine("Keep the output clean plain text with clear headings and bullet points (avoid raw markdown symbols like ### or **).")
                 appendLine()
                 appendLine("ADMIN INSTRUCTION:")

@@ -3,10 +3,7 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,24 +19,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Publish
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -49,7 +42,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -59,7 +51,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,15 +59,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.cloudinary.CloudinaryMediaType
-import com.example.data.cloudinary.CloudinaryService
 import com.example.data.model.QuestionItem
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.EmeraldSecondary
@@ -84,15 +74,14 @@ import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.FinzoCharcoal
 import com.example.ui.theme.FinzoYellow
 import com.example.ui.theme.NavyPrimary
-import com.example.ui.theme.VividCoral
+import com.example.ui.theme.SubjectComputerColor
 import com.example.util.AdminAiContentService
 import com.example.util.ContentShareHelper
-import com.example.util.LoadedAdminSource
 import kotlinx.coroutines.launch
 
 private enum class StudioOutputGoal(val label: String) {
     MOCK_TEST("Mock Test (MCQs)"),
-    STUDY_NOTES("Study Notes / PDF"),
+    STUDY_NOTES("Study Notes"),
     BLOG("Blog Article"),
     TEXTBOOK("Textbook Chapter"),
     CUSTOM("Custom (Jo Chahe)")
@@ -130,26 +119,26 @@ fun AdminAiPdfStudioCard(
         title: String, body: String, category: String, audience: String, onDone: () -> Unit
     ) -> Unit
 ) {
+    // Keep signature compatible with AdminPanelScreen; copy-paste AI Studio does not upload PDFs
+    @Suppress("UNUSED_VARIABLE") val unusedCloud = cloudName
+    @Suppress("UNUSED_VARIABLE") val unusedPreset = uploadPreset
+
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var selectedGoal by remember { mutableStateOf(StudioOutputGoal.MOCK_TEST) }
-    var loadedSource by remember { mutableStateOf<LoadedAdminSource?>(null) }
-    var selectedUri by remember { mutableStateOf<Uri?>(null) }
     var rawTextInput by remember { mutableStateOf("") }
     var subject by remember { mutableStateOf("CIA Part 1") }
     var customInstruction by remember { mutableStateOf("") }
-    var requestedCount by remember { mutableIntStateOf(10) }
+    var mcqCountInput by remember { mutableStateOf("10") }
+    val requestedCount = mcqCountInput.toIntOrNull()?.coerceIn(1, 50) ?: 10
     var noteCategory by remember { mutableStateOf("Chapter Notes") }
     var blogCategory by remember { mutableStateOf("CIA") }
     var bookCategory by remember(categories) { mutableStateOf(categories.firstOrNull() ?: "CIA Part 1") }
 
-    // Optional Cloudinary host for the original PDF so students can download/read it too
-    var hostedPdfUrl by remember { mutableStateOf("") }
-    var isUploadingPdfToCloud by remember { mutableStateOf(false) }
-    var cloudUploadProgress by remember { mutableFloatStateOf(0f) }
-
     var isAnalyzing by remember { mutableStateOf(false) }
+    var progressGenerated by remember { mutableIntStateOf(0) }
+    var progressTarget by remember { mutableIntStateOf(0) }
     var studioError by remember { mutableStateOf<String?>(null) }
 
     // Generated Mock Test state
@@ -164,7 +153,6 @@ fun AdminAiPdfStudioCard(
     var draftSummary by remember { mutableStateOf("") }
     var draftBody by remember { mutableStateOf("") }
     var draftReadMins by remember { mutableStateOf("5") }
-    var allowPdfDownload by remember { mutableStateOf(true) }
     var pinToHome by remember { mutableStateOf(false) }
     var hasTextOutputReady by remember { mutableStateOf<StudioOutputGoal?>(null) }
     var lastPublishedBlogTitle by remember { mutableStateOf<String?>(null) }
@@ -175,28 +163,8 @@ fun AdminAiPdfStudioCard(
         studioError = null
     }
 
-    val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            studioError = null
-            selectedUri = uri
-            hostedPdfUrl = ""
-            scope.launch {
-                val res = AdminAiContentService.loadSourceDocumentFromUri(context, uri)
-                res.onSuccess { src ->
-                    loadedSource = src
-                    if (!src.isPdf && src.extractedText.isNotBlank()) {
-                        rawTextInput = src.extractedText
-                    }
-                    val baseName = src.displayName.substringBeforeLast(".").replace("_", " ").take(90)
-                    if (testTitle.isBlank()) testTitle = baseName
-                    if (draftTitle.isBlank()) draftTitle = baseName
-                }.onFailure { err ->
-                    studioError = err.localizedMessage ?: "Unable to read selected file."
-                }
-            }
-        }
+    val wordCount = remember(rawTextInput) {
+        rawTextInput.trim().split(Regex("\\s+")).count { it.isNotBlank() }
     }
 
     Card(
@@ -205,156 +173,86 @@ fun AdminAiPdfStudioCard(
         border = BorderStroke(1.5.dp, FinzoYellow)
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // Header
+            // Colorful Top Accent Header
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(FinzoYellow),
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(FinzoYellow, AmberAccent, EmeraldSecondary)
+                            )
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = FinzoCharcoal)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Finzo AI PDF & Document Studio",
+                        text = "Finzo AI Copy-Paste MCQ Studio",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "Upload any PDF / Word file -> Gemini AI analyzes it to create MCQs, Notes, Blogs, Chapters or anything you ask & publishes live.",
+                        text = "Copy-paste any notes, chapter, or topic -> Enter how many MCQs you want (1–50) -> Generate & Publish live.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Step 1: Select PDF / Word / Text File
-            Button(
-                onClick = {
-                    filePicker.launch(
-                        arrayOf(
-                            "application/pdf",
-                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                            "text/plain",
-                            "*/*"
-                        )
-                    )
-                },
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = Color.White),
-                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("studio_pick_pdf_button")
+            // Step 1: Copy-Paste Content Section with 1-Tap Paste & Clear
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.UploadFile, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (loadedSource != null) "Change File (${loadedSource!!.displayName})" else "Upload PDF (.pdf), Word (.docx) or Text",
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = "Step 1: Paste Your Content",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
                 )
-            }
-
-            loadedSource?.let { src ->
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (src.isPdf) VividCoral.copy(alpha = 0.10f) else EmeraldSecondary.copy(alpha = 0.10f),
-                    border = BorderStroke(1.dp, if (src.isPdf) VividCoral.copy(alpha = 0.45f) else EmeraldSecondary.copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                    if (wordCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = EmeraldSecondary.copy(alpha = 0.14f)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = if (src.isPdf) Icons.Filled.PictureAsPdf else Icons.Filled.Description,
-                                    contentDescription = null,
-                                    tint = if (src.isPdf) VividCoral else EmeraldSecondary
-                                )
-                                Column {
-                                    Text(src.displayName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        text = if (src.isPdf) "${src.sizeLabel} • Direct Gemini PDF AI Ready" else "${src.sizeLabel} • Text Extracted",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = {
-                                    loadedSource = null
-                                    selectedUri = null
-                                    hostedPdfUrl = ""
-                                }
-                            ) {
-                                Icon(Icons.Filled.Close, contentDescription = "Remove file")
-                            }
+                            Text(
+                                text = "$wordCount words",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldSecondary,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
                         }
-
-                        // Optional: Also attach original PDF file URL via Cloudinary
-                        if (src.isPdf && selectedUri != null) {
-                            if (hostedPdfUrl.isNotBlank()) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = EmeraldSecondary, modifier = Modifier.size(16.dp))
-                                    Text(
-                                        text = "Original PDF hosted on Cloud (auto-attaches to Notes/Books)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EmeraldSecondary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            val clipText = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            if (clipText.isNotBlank()) {
+                                rawTextInput = clipText
+                                studioError = null
+                                Toast.makeText(context, "Content pasted!", Toast.LENGTH_SHORT).show()
                             } else {
-                                OutlinedButton(
-                                    onClick = {
-                                        val uri = selectedUri ?: return@OutlinedButton
-                                        isUploadingPdfToCloud = true
-                                        cloudUploadProgress = 0.05f
-                                        scope.launch {
-                                            val uploadRes = CloudinaryService.uploadFromUri(
-                                                context = context,
-                                                uri = uri,
-                                                cloudName = cloudName,
-                                                uploadPreset = uploadPreset,
-                                                mediaType = CloudinaryMediaType.PDF,
-                                                onProgress = { p -> cloudUploadProgress = p }
-                                            )
-                                            isUploadingPdfToCloud = false
-                                            uploadRes.onSuccess { uploaded ->
-                                                hostedPdfUrl = uploaded.secureUrl
-                                            }.onFailure { err ->
-                                                studioError = err.localizedMessage ?: "Cloud PDF upload failed."
-                                            }
-                                        }
-                                    },
-                                    enabled = !isUploadingPdfToCloud,
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (isUploadingPdfToCloud) "Uploading PDF ${(cloudUploadProgress * 100).toInt()}%..."
-                                        else "Also Host Original PDF on Cloud (Optional)",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                if (isUploadingPdfToCloud) {
-                                    LinearProgressIndicator(
-                                        progress = { cloudUploadProgress },
-                                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
-                                        strokeCap = StrokeCap.Round
-                                    )
-                                }
+                                Toast.makeText(context, "Clipboard is empty.", Toast.LENGTH_SHORT).show()
                             }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("studio_paste_clipboard_button")
+                    ) {
+                        Icon(Icons.Filled.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Paste", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                    if (rawTextInput.isNotBlank()) {
+                        TextButton(onClick = { rawTextInput = "" }) {
+                            Text("Clear", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -363,16 +261,16 @@ fun AdminAiPdfStudioCard(
             OutlinedTextField(
                 value = rawTextInput,
                 onValueChange = { rawTextInput = it },
-                label = { Text(if (loadedSource?.isPdf == true) "Extra Notes / Context (Optional)" else "Or Paste Questions / Study Content Here") },
-                placeholder = { Text("Paste MCQs, syllabus topic, or paragraph text if not uploading a PDF...") },
-                minLines = 3,
-                maxLines = 6,
+                label = { Text("Paste Study Notes, Chapter Text, or Questions *") },
+                placeholder = { Text("Copy-paste paragraphs, syllabus topic, formulas, or raw notes here...") },
+                minLines = 5,
+                maxLines = 10,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().testTag("studio_raw_text_input")
             )
 
             // Step 2: What should AI create?
-            Text("What should AI create from this?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            Text("Step 2: What should AI create?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(StudioOutputGoal.entries) { goal ->
                     FilterChip(
@@ -395,17 +293,62 @@ fun AdminAiPdfStudioCard(
                 }
             }
 
-            // Goal-specific quick options
+            // Goal-specific options (Custom MCQ Number Selector for MOCK_TEST)
             when (selectedGoal) {
                 StudioOutputGoal.MOCK_TEST -> {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Questions:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                        listOf(5, 10, 15, 20).forEach { count ->
-                            FilterChip(
-                                selected = requestedCount == count,
-                                onClick = { requestedCount = count },
-                                label = { Text("$count") }
-                            )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = FinzoYellow.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, FinzoYellow.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Number of MCQs to Generate",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Enter any count (1–50) or tap a preset below",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                OutlinedTextField(
+                                    value = mcqCountInput,
+                                    onValueChange = { input ->
+                                        val digits = input.filter { it.isDigit() }.take(2)
+                                        mcqCountInput = digits
+                                    },
+                                    label = { Text("MCQs") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .width(96.dp)
+                                        .testTag("studio_mcq_count_input")
+                                )
+                            }
+
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(listOf(5, 10, 15, 20, 25, 30)) { count ->
+                                    FilterChip(
+                                        selected = requestedCount == count && mcqCountInput == count.toString(),
+                                        onClick = { mcqCountInput = count.toString() },
+                                        label = { Text("$count MCQs", fontWeight = FontWeight.Bold) },
+                                        modifier = Modifier.testTag("studio_mcq_preset_$count")
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -462,9 +405,9 @@ fun AdminAiPdfStudioCard(
                 placeholder = {
                     Text(
                         when (selectedGoal) {
-                            StudioOutputGoal.MOCK_TEST -> "e.g. Include tricky Case Study MCQs & IIA standards explanation"
-                            StudioOutputGoal.CUSTOM -> "e.g. Summarize Chapter 2 into Hindi + English bullet points with 5 viva Q&As"
-                            else -> "e.g. Keep it crisp for revision in 5 minutes"
+                            StudioOutputGoal.MOCK_TEST -> "e.g. Include tricky logical reasoning & case study MCQs"
+                            StudioOutputGoal.CUSTOM -> "e.g. Summarize into Hindi + English bullet points with 5 viva Q&As"
+                            else -> "e.g. Keep it crisp for 5-minute revision"
                         }
                     )
                 },
@@ -480,43 +423,56 @@ fun AdminAiPdfStudioCard(
                     color = ErrorRed.copy(alpha = 0.12f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(studioError!!, style = MaterialTheme.typography.bodySmall, color = ErrorRed, modifier = Modifier.padding(10.dp))
+                    Text(
+                        text = studioError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ErrorRed,
+                        modifier = Modifier.padding(10.dp)
+                    )
                 }
             }
 
-            val hasAnyInput = (loadedSource != null) || rawTextInput.trim().length >= 5 ||
+            val hasAnyInput = rawTextInput.trim().length >= 10 ||
                 (selectedGoal != StudioOutputGoal.MOCK_TEST && customInstruction.trim().length >= 4)
 
             Button(
                 onClick = {
+                    val finalCount = mcqCountInput.toIntOrNull()?.coerceIn(1, 50) ?: 10
+                    mcqCountInput = finalCount.toString()
                     studioError = null
                     lastPublishedBlogTitle = null
+                    progressGenerated = 0
+                    progressTarget = if (selectedGoal == StudioOutputGoal.MOCK_TEST) finalCount else 0
                     isAnalyzing = true
                     scope.launch {
                         when (selectedGoal) {
                             StudioOutputGoal.MOCK_TEST -> {
                                 val res = AdminAiContentService.generateOrExtractMcqs(
-                                    source = loadedSource,
+                                    source = null,
                                     fallbackRawText = rawTextInput,
                                     defaultTopic = subject,
-                                    requestedCount = requestedCount,
-                                    customInstructions = customInstruction
+                                    requestedCount = finalCount,
+                                    customInstructions = customInstruction,
+                                    onProgress = { done, total ->
+                                        progressGenerated = done
+                                        progressTarget = total
+                                    }
                                 )
                                 isAnalyzing = false
                                 res.onSuccess { list ->
                                     generatedQuestions = list
                                     hasTextOutputReady = null
                                     if (testTitle.isBlank()) {
-                                        testTitle = loadedSource?.displayName?.substringBeforeLast(".") ?: "$subject Mock Test"
+                                        testTitle = "$subject Mock Test (${list.size} Qs)"
                                     }
                                 }.onFailure { err ->
-                                    studioError = err.localizedMessage ?: "AI could not generate MCQs."
+                                    studioError = err.localizedMessage ?: "AI could not generate MCQs. Please retry."
                                 }
                             }
                             StudioOutputGoal.STUDY_NOTES, StudioOutputGoal.TEXTBOOK -> {
                                 val catLabel = if (selectedGoal == StudioOutputGoal.TEXTBOOK) "Textbook Chapter" else noteCategory
                                 val res = AdminAiContentService.generateStudyNotesFromSource(
-                                    source = loadedSource,
+                                    source = null,
                                     fallbackRawText = rawTextInput.ifBlank { customInstruction },
                                     subject = subject,
                                     noteCategory = catLabel,
@@ -536,7 +492,7 @@ fun AdminAiPdfStudioCard(
                             }
                             StudioOutputGoal.BLOG -> {
                                 val res = AdminAiContentService.draftBlogFromSource(
-                                    source = loadedSource,
+                                    source = null,
                                     topicOrNotes = rawTextInput.ifBlank { customInstruction.ifBlank { subject } },
                                     category = blogCategory,
                                     customInstructions = customInstruction
@@ -555,7 +511,7 @@ fun AdminAiPdfStudioCard(
                             }
                             StudioOutputGoal.CUSTOM -> {
                                 val res = AdminAiContentService.analyzeSourceWithCustomPrompt(
-                                    source = loadedSource,
+                                    source = null,
                                     fallbackRawText = rawTextInput,
                                     subject = subject,
                                     adminPrompt = customInstruction
@@ -583,11 +539,26 @@ fun AdminAiPdfStudioCard(
                 if (isAnalyzing) {
                     CircularProgressIndicator(color = FinzoYellow, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Gemini AI is analyzing your document...", fontWeight = FontWeight.Bold)
+                    val loadingLabel = when {
+                        selectedGoal == StudioOutputGoal.MOCK_TEST && progressTarget > 0 && progressGenerated > 0 ->
+                            "Generating MCQs ($progressGenerated/$progressTarget)..."
+                        selectedGoal == StudioOutputGoal.MOCK_TEST ->
+                            "Generating $requestedCount MCQs with AI..."
+                        else ->
+                            "Gemini AI is generating content..."
+                    }
+                    Text(loadingLabel, fontWeight = FontWeight.Bold)
                 } else {
                     Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Analyze & Create with Gemini AI", fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        text = if (selectedGoal == StudioOutputGoal.MOCK_TEST) {
+                            "Generate $requestedCount MCQs with AI"
+                        } else {
+                            "Create ${selectedGoal.label} with AI"
+                        },
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
             }
 
@@ -602,7 +573,7 @@ fun AdminAiPdfStudioCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "✓ ${generatedQuestions.size} Questions Ready",
+                        text = "✓ ${generatedQuestions.size} Questions Ready to Publish",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = EmeraldSecondary
@@ -629,6 +600,7 @@ fun AdminAiPdfStudioCard(
                         onValueChange = { testDuration = it.filter { ch -> ch.isDigit() }.take(3) },
                         label = { Text("Mins") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     )
@@ -637,49 +609,74 @@ fun AdminAiPdfStudioCard(
                 generatedQuestions.forEachIndexed { idx, q ->
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Q${idx + 1} • ${q.type} • ${q.topic} (Tap option to set key)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AmberAccent
-                                )
-                                IconButton(
-                                    onClick = { generatedQuestions = generatedQuestions.filterIndexed { i, _ -> i != idx } },
-                                    modifier = Modifier.size(28.dp)
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = SubjectComputerColor.copy(alpha = 0.12f)
                                 ) {
-                                    Icon(Icons.Filled.Delete, contentDescription = "Delete question", tint = ErrorRed, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = "Q${idx + 1} • ${q.type} • ${q.topic}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = SubjectComputerColor,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { generatedQuestions = generatedQuestions.filterIndexed { i, _ -> i != idx } }
+                                ) {
+                                    Icon(Icons.Filled.Delete, contentDescription = "Delete question", tint = ErrorRed, modifier = Modifier.size(18.dp))
                                 }
                             }
                             if (q.casePassage.isNotBlank()) {
-                                Text(q.casePassage, style = MaterialTheme.typography.labelSmall, color = NavyPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = FinzoYellow.copy(alpha = 0.14f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = q.casePassage,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(8.dp)
+                                    )
+                                }
                             }
-                            Text(q.prompt, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            Text(q.prompt, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                             q.options.forEachIndexed { optIdx, opt ->
                                 val isAns = optIdx == q.correctIndex.toInt()
-                                Text(
-                                    text = "${('A' + optIdx)}) $opt" + if (isAns) "  ✓ Correct" else "",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isAns) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isAns) EmeraldSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isAns) EmeraldSecondary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isAns) EmeraldSecondary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                    ),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
                                         .clickable {
                                             generatedQuestions = generatedQuestions.mapIndexed { qIdx, item ->
                                                 if (qIdx == idx) item.copy(correctIndex = optIdx.toLong()) else item
                                             }
                                         }
-                                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                                )
+                                ) {
+                                    Text(
+                                        text = "${('A' + optIdx)}) $opt" + if (isAns) "  ✓ Correct" else "",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isAns) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isAns) EmeraldSecondary else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                    )
+                                }
                             }
                             if (q.explanation.isNotBlank()) {
                                 Text(
@@ -703,12 +700,10 @@ fun AdminAiPdfStudioCard(
                             testMode,
                             subject,
                             mins,
-                            "AI-generated virtual mock exam from ${loadedSource?.displayName ?: "Gmsisuccess study material"}. Auto-submits on timer end with full Evaluation Report.",
+                            "AI-generated virtual mock exam from Gmsisuccess study material. Auto-submits on timer end with full Evaluation Report.",
                             generatedQuestions
                         ) {
                             generatedQuestions = emptyList()
-                            loadedSource = null
-                            selectedUri = null
                             rawTextInput = ""
                             testTitle = ""
                             customInstruction = ""
@@ -788,6 +783,7 @@ fun AdminAiPdfStudioCard(
                             onValueChange = { draftReadMins = it.filter { ch -> ch.isDigit() }.take(2) },
                             label = { Text("Min") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         )
@@ -803,20 +799,6 @@ fun AdminAiPdfStudioCard(
                     modifier = Modifier.fillMaxWidth().testTag("studio_generated_body_input")
                 )
 
-                if (readyGoal == StudioOutputGoal.STUDY_NOTES || readyGoal == StudioOutputGoal.TEXTBOOK || readyGoal == StudioOutputGoal.CUSTOM) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (allowPdfDownload) "PDF Download: ON" else "PDF View-Only",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Switch(checked = allowPdfDownload, onCheckedChange = { allowPdfDownload = it })
-                    }
-                }
                 if (readyGoal == StudioOutputGoal.STUDY_NOTES || readyGoal == StudioOutputGoal.CUSTOM) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -840,17 +822,14 @@ fun AdminAiPdfStudioCard(
                                     draftSubtitle.trim().ifBlank { "AI Summary" },
                                     draftSummary.trim().ifBlank { draftBody.take(180) },
                                     draftBody,
-                                    hostedPdfUrl.trim(),
+                                    "",
                                     0,
                                     false,
-                                    allowPdfDownload,
+                                    true,
                                     "",
                                     pinToHome
                                 ) {
                                     hasTextOutputReady = null
-                                    loadedSource = null
-                                    selectedUri = null
-                                    hostedPdfUrl = ""
                                 }
                             },
                             enabled = draftTitle.trim().length >= 2 && draftBody.trim().length >= 20,
@@ -879,8 +858,6 @@ fun AdminAiPdfStudioCard(
                                 ) {
                                     lastPublishedBlogTitle = savedTitle
                                     hasTextOutputReady = null
-                                    loadedSource = null
-                                    selectedUri = null
                                 }
                             },
                             enabled = draftTitle.trim().length >= 3 && draftBody.trim().length >= 20,
@@ -909,13 +886,10 @@ fun AdminAiPdfStudioCard(
                                     draftSubtitle.trim().ifBlank { "Chapter 1" },
                                     draftBody,
                                     "",
-                                    hostedPdfUrl.trim(),
-                                    allowPdfDownload
+                                    "",
+                                    true
                                 ) {
                                     hasTextOutputReady = null
-                                    loadedSource = null
-                                    selectedUri = null
-                                    hostedPdfUrl = ""
                                 }
                             },
                             enabled = draftTitle.trim().length >= 2 && draftBody.trim().length >= 20,
@@ -946,10 +920,10 @@ fun AdminAiPdfStudioCard(
                                         draftSubtitle.ifBlank { "AI Notes" },
                                         draftSummary.ifBlank { draftBody.take(180) },
                                         draftBody,
-                                        hostedPdfUrl.trim(),
+                                        "",
                                         0,
                                         false,
-                                        allowPdfDownload,
+                                        true,
                                         "",
                                         pinToHome
                                     ) {
@@ -962,7 +936,7 @@ fun AdminAiPdfStudioCard(
                             ) {
                                 Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Notes / PDF", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                Text("Notes", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                             }
                             Button(
                                 onClick = {
@@ -1021,8 +995,8 @@ fun AdminAiPdfStudioCard(
                                         "Chapter 1",
                                         draftBody,
                                         "",
-                                        hostedPdfUrl.trim(),
-                                        allowPdfDownload
+                                        "",
+                                        true
                                     ) {
                                         hasTextOutputReady = null
                                     }
@@ -1037,16 +1011,21 @@ fun AdminAiPdfStudioCard(
                         }
                         OutlinedButton(
                             onClick = {
-                                // 1-tap Convert Custom AI output into Mock Test MCQs
                                 isAnalyzing = true
                                 studioError = null
+                                progressGenerated = 0
+                                progressTarget = requestedCount
                                 scope.launch {
                                     val res = AdminAiContentService.generateOrExtractMcqs(
                                         source = null,
                                         fallbackRawText = "$draftTitle\n$draftBody",
                                         defaultTopic = subject,
-                                        requestedCount = 10,
-                                        customInstructions = "Convert these study points into tricky exam MCQs"
+                                        requestedCount = requestedCount,
+                                        customInstructions = "Convert these study points into tricky exam MCQs",
+                                        onProgress = { done, total ->
+                                            progressGenerated = done
+                                            progressTarget = total
+                                        }
                                     )
                                     isAnalyzing = false
                                     res.onSuccess { list ->
@@ -1065,7 +1044,7 @@ fun AdminAiPdfStudioCard(
                         ) {
                             Icon(Icons.Filled.Quiz, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Convert This Output into Mock Test MCQs", fontWeight = FontWeight.Bold)
+                            Text("Convert This Output into $requestedCount MCQs", fontWeight = FontWeight.Bold)
                         }
                     }
 

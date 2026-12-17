@@ -58,6 +58,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.model.UserProfile
+import com.example.ui.components.ColorfulAiAnswerBubble
+import com.example.ui.components.ColorfulAiThinkingBanner
+import com.example.ui.components.ColorfulUserBubble
 import com.example.ui.i18n.AppLanguages
 import com.example.ui.i18n.LanguagePickerSheet
 import com.example.ui.i18n.LocalAppStrings
@@ -257,29 +260,26 @@ fun AiTeacherScreen(
 
             items(chatHistory, key = { it.id.ifBlank { "${it.sender}_${it.message.hashCode()}" } }) { msg ->
                 val isUser = msg.sender == "USER"
-                ChatBubble(text = msg.message, isUser = isUser, language = msg.language)
+                if (isUser) {
+                    ColorfulUserBubble(text = msg.message)
+                } else {
+                    ColorfulAiAnswerBubble(text = msg.message, language = msg.language, isStreaming = false)
+                }
             }
 
             when (val state = streamState) {
                 is AiStreamState.Thinking -> {
                     item {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(8.dp)
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text(
-                                text = aiStrings.aiThinking,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        ColorfulAiThinkingBanner(thinkingLabel = aiStrings.aiThinking)
                     }
                 }
                 is AiStreamState.Streaming -> {
                     item {
-                        ChatBubble(text = state.partialText, isUser = false, language = selectedLanguage)
+                        ColorfulAiAnswerBubble(
+                            text = state.partialText,
+                            language = selectedLanguage,
+                            isStreaming = true
+                        )
                     }
                 }
                 is AiStreamState.Error -> {
@@ -498,41 +498,5 @@ fun AiTeacherScreen(
             },
             onDismiss = { showAiLangSheet = false }
         )
-    }
-}
-
-@Composable
-private fun ChatBubble(text: String, isUser: Boolean, language: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
-    ) {
-        Surface(
-            shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (isUser) 18.dp else 4.dp,
-                bottomEnd = if (isUser) 4.dp else 18.dp
-            ),
-            color = if (isUser) NavyPrimary else MaterialTheme.colorScheme.surface,
-            tonalElevation = if (isUser) 0.dp else 2.dp,
-            modifier = Modifier.widthIn(max = 310.dp)
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!isUser) {
-                    Text(
-                        text = "AI Teacher • $language",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EmeraldSecondary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (isUser) Color.White else MaterialTheme.colorScheme.onSurface
-                )
-            }
-        }
     }
 }

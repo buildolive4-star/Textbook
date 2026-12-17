@@ -300,7 +300,7 @@ fun AdminPanelScreen(
             if (isMainAdmin) {
                 add(if (unreadAlertsCount > 0) "Students ($unreadAlertsCount new)" else "Students & Alerts")
             }
-            add("AI PDF Studio")
+            add("AI MCQ Studio")
             add("Blogs & Facebook")
             add("Cloudinary Media")
             add("Live (Zoom)")
@@ -424,7 +424,7 @@ fun AdminPanelScreen(
                         }
                     }
 
-                    selectedTabName == "AI PDF Studio" -> {
+                    selectedTabName == "AI MCQ Studio" -> {
                         item {
                             AdminAiPdfStudioCard(
                                 cloudName = savedCloudName,

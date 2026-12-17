@@ -30,42 +30,44 @@ private const val DEFAULT_KEY_PLACEHOLDER = "GEMINI_API_KEY_DEFAULT_VALUE"
 private data class GeminiModelSpec(
     val modelName: String,
     val thinkingLevel: String?,
-    val useStreamingSse: Boolean
+    val useStreamingSse: Boolean,
+    val useResponseSchema: Boolean = true
 )
 
 /**
  * Interactive chat chain across active Gemini serving pools:
- * fast flash-lite & Google's recommended gemini-3.8-flash first, with unary fallbacks
+ * fast high-capacity flash-lite models first, with unary fallbacks
  * so both mobile carrier SSE proxies and temporary HTTP 503 spikes fail over seamlessly.
  */
 private val CHAT_MODEL_CHAIN = listOf(
+    GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = true),
     GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = true),
-    GeminiModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = "LOW", useStreamingSse = true),
-    GeminiModelSpec(modelName = "gemini-4-hydrogen", thinkingLevel = "LOW", useStreamingSse = false),
-    GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = false),
-    GeminiModelSpec(modelName = "gemini-flash-latest", thinkingLevel = null, useStreamingSse = false)
-)
-
-/**
- * Structured JSON & PDF analysis chain across active, independent Gemini serving pools.
- * Starts with Google's recommended `gemini-3.8-flash` and spans separate Lite / 4.x / Pro / 2.5 pools
- * to bypass temporary HTTP 503 high-demand spikes cleanly.
- */
-private val STRUCTURED_MODEL_CHAIN = listOf(
     GeminiModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = "LOW", useStreamingSse = false),
-    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = false),
-    GeminiModelSpec(modelName = "gemini-4-hydrogen", thinkingLevel = "LOW", useStreamingSse = false),
-    GeminiModelSpec(modelName = "gemini-4-argon", thinkingLevel = "LOW", useStreamingSse = false),
-    GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = false),
     GeminiModelSpec(modelName = "gemini-2.5-flash", thinkingLevel = null, useStreamingSse = false),
     GeminiModelSpec(modelName = "gemini-flash-lite-latest", thinkingLevel = null, useStreamingSse = false),
     GeminiModelSpec(modelName = "gemini-flash-latest", thinkingLevel = null, useStreamingSse = false)
 )
 
+/**
+ * Structured JSON chain across active, independent Gemini serving pools.
+ * Starts with ultra-fast high-capacity flash-lite models (no thinking overhead),
+ * then GA flash pools, and includes plain JSON-mode fallbacks (without strict constrained schema)
+ * to stay immune to HTTP 503 spikes during peak hours.
+ */
+private val STRUCTURED_MODEL_CHAIN = listOf(
+    GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = false, useResponseSchema = true),
+    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = false, useResponseSchema = true),
+    GeminiModelSpec(modelName = "gemini-2.5-flash", thinkingLevel = null, useStreamingSse = false, useResponseSchema = true),
+    GeminiModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = "LOW", useStreamingSse = false, useResponseSchema = true),
+    GeminiModelSpec(modelName = "gemini-4-hydrogen", thinkingLevel = "LOW", useStreamingSse = false, useResponseSchema = true),
+    GeminiModelSpec(modelName = "gemini-flash-lite-latest", thinkingLevel = null, useStreamingSse = false, useResponseSchema = false),
+    GeminiModelSpec(modelName = "gemini-flash-latest", thinkingLevel = null, useStreamingSse = false, useResponseSchema = false)
+)
+
 private val STRUCTURED_RECOVERY_CHAIN = listOf(
-    GeminiModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = "LOW", useStreamingSse = false),
-    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = false),
-    GeminiModelSpec(modelName = "gemini-4-hydrogen", thinkingLevel = "LOW", useStreamingSse = false)
+    GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = false, useResponseSchema = false),
+    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = false, useResponseSchema = false),
+    GeminiModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = "LOW", useStreamingSse = false, useResponseSchema = false)
 )
 
 /**
@@ -142,6 +144,7 @@ object DirectGeminiApiClient {
                     userText = userPrompt,
                     base64Pdf = null,
                     responseSchema = null,
+                    forceJsonMimeType = false,
                     maxOutputTokens = 4096,
                     thinkingLevel = spec.thinkingLevel
                 )
@@ -297,7 +300,8 @@ object DirectGeminiApiClient {
                     systemInstruction = null,
                     userText = combinedText,
                     base64Pdf = encodedPdf,
-                    responseSchema = responseSchema,
+                    responseSchema = if (spec.useResponseSchema) responseSchema else null,
+                    forceJsonMimeType = true,
                     maxOutputTokens = maxOutputTokens,
                     thinkingLevel = spec.thinkingLevel
                 )
@@ -369,6 +373,7 @@ object DirectGeminiApiClient {
         userText: String,
         base64Pdf: String?,
         responseSchema: JSONObject?,
+        forceJsonMimeType: Boolean,
         maxOutputTokens: Int,
         thinkingLevel: String?
     ): JSONObject {
@@ -392,8 +397,10 @@ object DirectGeminiApiClient {
         val genConfig = JSONObject()
             .put("maxOutputTokens", maxOutputTokens)
 
-        if (responseSchema != null) {
+        if (responseSchema != null || forceJsonMimeType) {
             genConfig.put("responseMimeType", "application/json")
+        }
+        if (responseSchema != null) {
             genConfig.put("responseSchema", responseSchema)
         }
         if (!thinkingLevel.isNullOrBlank()) {
@@ -444,16 +451,22 @@ object DirectGeminiApiClient {
     }
 
     private fun cleanJsonPayload(raw: String): String {
-        val trimmed = raw.trim()
-        if (trimmed.startsWith("```")) {
-            val withoutStart = trimmed
+        var cleaned = raw.trim()
+        if (cleaned.startsWith("```")) {
+            cleaned = cleaned
                 .removePrefix("```json")
                 .removePrefix("```JSON")
                 .removePrefix("```")
                 .trim()
-            return withoutStart.removeSuffix("```").trim()
+                .removeSuffix("```")
+                .trim()
         }
-        return trimmed
+        val firstBrace = cleaned.indexOf('{')
+        val lastBrace = cleaned.lastIndexOf('}')
+        if (firstBrace >= 0 && lastBrace > firstBrace) {
+            return cleaned.substring(firstBrace, lastBrace + 1).trim()
+        }
+        return cleaned
     }
 
     private fun shouldFailover(code: Int, body: String): Boolean {
