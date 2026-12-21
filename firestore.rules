@@ -892,14 +892,15 @@ service cloud.firestore {
       }
     }
 
-    // --- Global Catalog Customization (Editable Subjects, Categories & Hidden Starter Items) ---
+    // --- Global Catalog Customization (Editable Courses, Subjects-under-Courses & Hidden Starter Items) ---
     match /catalogConfig/{configId} {
       allow get, list: if isSignedIn() && isValidId(configId);
       allow create, update: if isValidId(configId) &&
         isEducator() &&
-        incoming().keys().hasOnly(['subjects', 'categories', 'hiddenItemIds', 'updatedBy', 'updatedAt']) &&
-        (!('subjects' in incoming()) || isStringList(incoming().subjects, 40)) &&
+        incoming().keys().hasOnly(['subjects', 'categories', 'courseSubjects', 'hiddenItemIds', 'updatedBy', 'updatedAt']) &&
+        (!('subjects' in incoming()) || isStringList(incoming().subjects, 120)) &&
         (!('categories' in incoming()) || isStringList(incoming().categories, 30)) &&
+        (!('courseSubjects' in incoming()) || (incoming().courseSubjects is map && incoming().courseSubjects.size() <= 30)) &&
         (!('hiddenItemIds' in incoming()) || isStringList(incoming().hiddenItemIds, 200)) &&
         incoming().updatedBy is string && incoming().updatedBy.size() >= 1 && incoming().updatedBy.size() <= 128 &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;

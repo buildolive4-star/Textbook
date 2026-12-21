@@ -322,7 +322,68 @@ data class CatalogConfig(
     @DocumentId val id: String = "main",
     val subjects: List<String> = emptyList(),
     val categories: List<String> = emptyList(),
+    val courseSubjects: Map<String, List<String>> = emptyMap(),
     val hiddenItemIds: List<String> = emptyList(),
     val updatedBy: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+object CatalogHierarchy {
+    fun buildCourseSubjectsMap(config: CatalogConfig): Map<String, List<String>> {
+        val result = linkedMapOf<String, List<String>>()
+        val orderedCourses = (config.categories + config.courseSubjects.keys)
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+            .distinct()
+
+        if (orderedCourses.isEmpty() && config.courseSubjects.isEmpty()) {
+            val defaultCategories = CurriculumCatalog.categories.filterNot { it == "All" }
+            defaultCategories.forEach { course ->
+                result[course] = emptyList()
+            }
+            return result
+        }
+
+        orderedCourses.forEach { course ->
+            val matchedEntry = config.courseSubjects.entries.firstOrNull {
+                it.key.trim().equals(course, ignoreCase = true)
+            }
+            val cleanedSubjects = matchedEntry?.value
+                .orEmpty()
+                .map { it.trim().take(60) }
+                .filter { it.length >= 2 }
+                .distinct()
+            result[course] = cleanedSubjects
+        }
+        return result
+    }
+
+    fun subjectsForCourse(
+        courseSubjects: Map<String, List<String>>,
+        course: String,
+        fallbackSubjects: List<String>
+    ): List<String> {
+        val normalizedCourse = course.trim()
+        if (normalizedCourse.isBlank() || normalizedCourse.equals("All", ignoreCase = true)) {
+            return fallbackSubjects
+        }
+        val mapped = courseSubjects.entries
+            .firstOrNull { it.key.trim().equals(normalizedCourse, ignoreCase = true) }
+            ?.value
+            .orEmpty()
+            .filter { it.isNotBlank() }
+        return if (mapped.isNotEmpty()) mapped else fallbackSubjects
+    }
+
+    fun unassignedSubjects(config: CatalogConfig): List<String> {
+        val assignedLower = buildCourseSubjectsMap(config)
+            .values
+            .flatten()
+            .map { it.trim().lowercase() }
+            .toSet()
+        return config.subjects
+            .map { it.trim() }
+            .filter { it.length >= 2 && it.lowercase() !in assignedLower }
+            .distinct()
+    }
+}

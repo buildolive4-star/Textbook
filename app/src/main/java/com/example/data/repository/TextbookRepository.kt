@@ -927,17 +927,64 @@ class TextbookRepository(
         }
     }
 
+    suspend fun saveCourseCatalog(
+        courseSubjects: Map<String, List<String>>,
+        extraSubjects: List<String> = emptyList()
+    ): Result<Unit> {
+        val path = "catalogConfig/main"
+        return try {
+            val uid = requireUserId()
+            val cleanedMap = linkedMapOf<String, List<String>>()
+            courseSubjects.forEach { (rawCourse, rawSubs) ->
+                val cleanCourse = rawCourse.trim().take(50)
+                if (cleanCourse.length >= 2 && cleanedMap.size < 30 && !cleanedMap.keys.any { it.equals(cleanCourse, ignoreCase = true) }) {
+                    val cleanSubs = rawSubs
+                        .map { it.trim().take(60) }
+                        .filter { it.length >= 2 }
+                        .distinct()
+                        .take(40)
+                    cleanedMap[cleanCourse] = cleanSubs
+                }
+            }
+            require(cleanedMap.isNotEmpty()) { "Keep at least 1 course in the catalog." }
+            val cleanCategories = cleanedMap.keys.toList().take(30)
+            val cleanExtra = extraSubjects.map { it.trim().take(60) }.filter { it.length >= 2 }
+            val allSubjects = (cleanedMap.values.flatten() + cleanExtra)
+                .distinct()
+                .take(120)
+                .ifEmpty { CurriculumCatalog.allSubjects }
+            val current = readCurrentCatalogConfig()
+            db.collection("catalogConfig").document("main").set(
+                mapOf(
+                    "subjects" to allSubjects,
+                    "categories" to cleanCategories,
+                    "courseSubjects" to cleanedMap,
+                    "hiddenItemIds" to current.hiddenItemIds.take(200),
+                    "updatedBy" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun saveCatalogSubjects(subjects: List<String>): Result<Unit> {
         val path = "catalogConfig/main"
         return try {
             val uid = requireUserId()
-            val cleanSubjects = subjects.map { it.trim().take(60) }.filter { it.length >= 2 }.distinct().take(40)
+            val cleanSubjects = subjects.map { it.trim().take(60) }.filter { it.length >= 2 }.distinct().take(120)
             require(cleanSubjects.isNotEmpty()) { "Keep at least 1 subject in the catalog." }
             val current = readCurrentCatalogConfig()
             db.collection("catalogConfig").document("main").set(
                 mapOf(
                     "subjects" to cleanSubjects,
                     "categories" to current.categories.take(30),
+                    "courseSubjects" to current.courseSubjects,
                     "hiddenItemIds" to current.hiddenItemIds.take(200),
                     "updatedBy" to uid,
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -959,10 +1006,19 @@ class TextbookRepository(
             val cleanCategories = categories.map { it.trim().take(50) }.filter { it.length >= 2 }.distinct().take(30)
             require(cleanCategories.isNotEmpty()) { "Keep at least 1 category in the catalog." }
             val current = readCurrentCatalogConfig()
+            val syncedMap = linkedMapOf<String, List<String>>()
+            cleanCategories.forEach { cat ->
+                val existingSubs = current.courseSubjects.entries
+                    .firstOrNull { it.key.trim().equals(cat, ignoreCase = true) }
+                    ?.value
+                    .orEmpty()
+                syncedMap[cat] = existingSubs
+            }
             db.collection("catalogConfig").document("main").set(
                 mapOf(
-                    "subjects" to current.subjects.take(40),
+                    "subjects" to current.subjects.take(120),
                     "categories" to cleanCategories,
+                    "courseSubjects" to syncedMap,
                     "hiddenItemIds" to current.hiddenItemIds.take(200),
                     "updatedBy" to uid,
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -983,8 +1039,9 @@ class TextbookRepository(
         val updatedHidden = (current.hiddenItemIds + itemId).distinct().take(200)
         db.collection("catalogConfig").document("main").set(
             mapOf(
-                "subjects" to current.subjects.take(40),
+                "subjects" to current.subjects.take(120),
                 "categories" to current.categories.take(30),
+                "courseSubjects" to current.courseSubjects,
                 "hiddenItemIds" to updatedHidden,
                 "updatedBy" to uid,
                 "updatedAt" to FieldValue.serverTimestamp()

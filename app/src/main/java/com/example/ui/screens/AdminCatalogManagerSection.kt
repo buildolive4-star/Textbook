@@ -27,6 +27,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -35,11 +39,14 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,6 +64,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -372,10 +380,29 @@ fun ShowOnHomeConfirmDialog(
 }
 
 /**
+ * Parses single or multi-line / comma-separated subjects pasted by Admin.
+ */
+private fun parseBulkSubjectsInput(raw: String): List<String> {
+    return raw.split('\n', ',', ';')
+        .map { line ->
+            line.trim()
+                .removePrefix("•")
+                .removePrefix("-")
+                .removePrefix("*")
+                .replace(Regex("^\\d+[.)]\\s*"), "")
+                .trim()
+                .trimEnd('\'')
+                .trim()
+                .take(60)
+        }
+        .filter { it.length >= 2 }
+        .distinct()
+}
+
+/**
  * Full Catalog & Prototype Manager Section inside Admin Panel:
  * Allows Admin to Edit, Delete, Replace, and Add New:
- *  - Subjects
- *  - Book Categories
+ *  - Courses and Subjects nested directly under each Course (Course -> Subjects hierarchy)
  *  - Textbooks (both prototype & cloud)
  *  - Notes / PDFs (both prototype & cloud)
  *  - Quizzes / Test Series (both prototype & cloud)
@@ -385,9 +412,12 @@ fun ShowOnHomeConfirmDialog(
 fun AdminCatalogManagerSection(
     activeSubjects: List<String>,
     activeCategories: List<String>,
+    courseSubjects: Map<String, List<String>> = emptyMap(),
+    unassignedSubjects: List<String> = emptyList(),
     textbooks: List<Textbook>,
     studyMaterials: List<StudyMaterial>,
     assessments: List<Assessment>,
+    onSaveCourseCatalog: (courseSubjects: Map<String, List<String>>, extraSubjects: List<String>) -> Unit = { _, _ -> },
     onSaveSubjects: (List<String>) -> Unit,
     onSaveCategories: (List<String>) -> Unit,
     onEditTextbook: (Textbook) -> Unit,
@@ -397,208 +427,435 @@ fun AdminCatalogManagerSection(
     onEditAssessment: (Assessment) -> Unit,
     onDeleteAssessment: (String) -> Unit
 ) {
-    var newSubjectInput by remember { mutableStateOf("") }
-    var editingSubjectIndex by remember { mutableStateOf<Int?>(null) }
+    // Normalize map with all activeCategories so every Course is always visible
+    val effectiveCourseMap = remember(courseSubjects, activeCategories) {
+        val map = linkedMapOf<String, List<String>>()
+        (activeCategories + courseSubjects.keys).map { it.trim() }.filter { it.length >= 2 }.distinct().forEach { c ->
+            val existing = courseSubjects.entries.firstOrNull { it.key.equals(c, ignoreCase = true) }?.value.orEmpty()
+            map[c] = existing
+        }
+        map
+    }
+
+    var newCourseInput by remember { mutableStateOf("") }
+    var expandedCourse by remember(effectiveCourseMap.keys.toList()) {
+        mutableStateOf(effectiveCourseMap.keys.firstOrNull().orEmpty())
+    }
+    var subjectDraftByCourse by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var targetCourseForMove by remember(effectiveCourseMap.keys.toList()) {
+        mutableStateOf(effectiveCourseMap.keys.firstOrNull().orEmpty())
+    }
+
+    var editingCourseOldName by remember { mutableStateOf<String?>(null) }
+    var editingCourseDraft by remember { mutableStateOf("") }
+
+    var editingSubjectTarget by remember { mutableStateOf<Pair<String, Int>?>(null) } // course -> index
     var editingSubjectDraft by remember { mutableStateOf("") }
 
-    var newCategoryInput by remember { mutableStateOf("") }
-    var editingCategoryIndex by remember { mutableStateOf<Int?>(null) }
-    var editingCategoryDraft by remember { mutableStateOf("") }
+    fun saveUpdatedMap(updatedMap: Map<String, List<String>>, extra: List<String> = unassignedSubjects) {
+        if (courseSubjects.isNotEmpty() || effectiveCourseMap.isNotEmpty()) {
+            onSaveCourseCatalog(updatedMap, extra)
+        } else {
+            onSaveCategories(updatedMap.keys.toList())
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // 1. Manage Subjects (Edit / Delete / Add New)
+        // 1. Unified Course -> Subjects Hierarchy Manager
         Card(
             shape = RoundedCornerShape(22.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, NavyPrimary.copy(alpha = 0.25f))
+            border = BorderStroke(1.2.dp, NavyPrimary.copy(alpha = 0.28f))
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Filled.MenuBook, contentDescription = null, tint = NavyPrimary)
-                    Column {
-                        Text("Manage Subjects (Edit / Delete / Add)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Filled.School, contentDescription = null, tint = NavyPrimary)
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Replace prototype subjects or add your own custom subjects.",
+                            text = "Manage Courses & Subjects Under Course",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Create a Course (e.g. US CMA part 1), then add or paste Subjects directly under that Course.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    activeSubjects.forEachIndexed { idx, subj ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = NavyPrimary.copy(alpha = 0.08f),
-                            border = BorderStroke(1.dp, NavyPrimary.copy(alpha = 0.25f))
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
-                            ) {
-                                Text(
-                                    text = subj,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                IconButton(
-                                    onClick = {
-                                        editingSubjectIndex = idx
-                                        editingSubjectDraft = subj
-                                    },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(Icons.Filled.Edit, contentDescription = "Edit $subj", tint = NavyPrimary, modifier = Modifier.size(15.dp))
-                                }
-                                if (activeSubjects.size > 1) {
-                                    IconButton(
-                                        onClick = {
-                                            val updated = activeSubjects.filterIndexed { i, _ -> i != idx }
-                                            onSaveSubjects(updated)
-                                        },
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(Icons.Filled.Delete, contentDescription = "Delete $subj", tint = ErrorRed, modifier = Modifier.size(15.dp))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
+                // Add New Course Bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedTextField(
-                        value = newSubjectInput,
-                        onValueChange = { newSubjectInput = it },
-                        label = { Text("Add new subject (e.g. Reasoning, GK)") },
+                        value = newCourseInput,
+                        onValueChange = { newCourseInput = it },
+                        label = { Text("New Course Name (e.g. US CMA part 1)") },
                         singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("admin_add_subject_input")
+                        modifier = Modifier.weight(1f).testTag("admin_add_course_input")
                     )
                     Button(
                         onClick = {
-                            val clean = newSubjectInput.trim()
-                            if (clean.length >= 2) {
-                                onSaveSubjects((activeSubjects + clean).distinct())
-                                newSubjectInput = ""
+                            val cleanCourse = newCourseInput.trim().take(50)
+                            if (cleanCourse.length >= 2) {
+                                val nextMap = linkedMapOf<String, List<String>>()
+                                // Put newly created course at top or keep order if exists
+                                if (effectiveCourseMap.keys.none { it.equals(cleanCourse, ignoreCase = true) }) {
+                                    nextMap[cleanCourse] = emptyList()
+                                }
+                                effectiveCourseMap.forEach { (k, v) -> nextMap[k] = v }
+                                saveUpdatedMap(nextMap)
+                                expandedCourse = cleanCourse
+                                targetCourseForMove = cleanCourse
+                                newCourseInput = ""
                             }
                         },
-                        enabled = newSubjectInput.trim().length >= 2,
+                        enabled = newCourseInput.trim().length >= 2,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
-                        modifier = Modifier.height(52.dp).testTag("admin_add_subject_button")
+                        modifier = Modifier.heightIn(min = 52.dp).testTag("admin_add_course_button")
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = "Add Subject")
-                    }
-                }
-            }
-        }
-
-        // 2. Manage Book Categories (Edit / Delete / Add New)
-        Card(
-            shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, EmeraldSecondary.copy(alpha = 0.30f))
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Filled.Category, contentDescription = null, tint = EmeraldSecondary)
-                    Column {
-                        Text("Manage Book Categories", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Edit or replace prototype categories (Class 1-5, SSC, NEET, etc.).",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Icon(Icons.Filled.Add, contentDescription = "Add Course")
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Course", fontWeight = FontWeight.Bold)
                     }
                 }
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    activeCategories.forEachIndexed { idx, cat ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = EmeraldSecondary.copy(alpha = 0.09f),
-                            border = BorderStroke(1.dp, EmeraldSecondary.copy(alpha = 0.30f))
+                // Render each Course with its Subjects directly underneath
+                effectiveCourseMap.entries.forEach { (courseName, courseSubs) ->
+                    val isExpanded = expandedCourse.equals(courseName, ignoreCase = true)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (isExpanded) NavyPrimary.copy(alpha = 0.05f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f),
+                        border = BorderStroke(
+                            width = if (isExpanded) 1.3.dp else 1.dp,
+                            color = if (isExpanded) NavyPrimary.copy(alpha = 0.40f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.20f)
+                        ),
+                        modifier = Modifier.fillMaxWidth().testTag("admin_course_card_$courseName")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            // Course Header
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        expandedCourse = if (isExpanded) "" else courseName
+                                    },
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(cat, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = EmeraldSecondary.copy(alpha = 0.14f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Category,
+                                        contentDescription = null,
+                                        tint = EmeraldSecondary,
+                                        modifier = Modifier.padding(7.dp).size(18.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = courseName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${courseSubs.size} Subject${if (courseSubs.size == 1) "" else "s"} under this course",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (courseSubs.isEmpty()) AmberAccent else EmeraldSecondary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                                 IconButton(
                                     onClick = {
-                                        editingCategoryIndex = idx
-                                        editingCategoryDraft = cat
-                                    },
-                                    modifier = Modifier.size(28.dp)
+                                        editingCourseOldName = courseName
+                                        editingCourseDraft = courseName
+                                    }
                                 ) {
-                                    Icon(Icons.Filled.Edit, contentDescription = "Edit $cat", tint = EmeraldSecondary, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Filled.Edit, contentDescription = "Rename $courseName", tint = NavyPrimary, modifier = Modifier.size(18.dp))
                                 }
-                                if (activeCategories.size > 1) {
+                                if (effectiveCourseMap.size > 1) {
                                     IconButton(
                                         onClick = {
-                                            val updated = activeCategories.filterIndexed { i, _ -> i != idx }
-                                            onSaveCategories(updated)
-                                        },
-                                        modifier = Modifier.size(28.dp)
+                                            val updatedMap = effectiveCourseMap.filterKeys { !it.equals(courseName, ignoreCase = true) }
+                                            saveUpdatedMap(updatedMap)
+                                            if (expandedCourse.equals(courseName, ignoreCase = true)) {
+                                                expandedCourse = updatedMap.keys.firstOrNull().orEmpty()
+                                            }
+                                        }
                                     ) {
-                                        Icon(Icons.Filled.Delete, contentDescription = "Delete $cat", tint = ErrorRed, modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Filled.Delete, contentDescription = "Delete $courseName", tint = ErrorRed, modifier = Modifier.size(18.dp))
                                     }
                                 }
+                                Icon(
+                                    imageVector = if (isExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = if (isExpanded) "Collapse $courseName" else "Expand $courseName",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            // Subjects nested directly underneath this Course
+                            if (isExpanded) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(3.dp)
+                                            .heightIn(min = 48.dp)
+                                            .background(EmeraldSecondary.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        if (courseSubs.isEmpty()) {
+                                            Text(
+                                                text = "No subjects added under \"$courseName\" yet. Add one or paste multiple subjects below.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        } else {
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                courseSubs.forEachIndexed { idx, subj ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = MaterialTheme.colorScheme.surface,
+                                                        border = BorderStroke(1.dp, EmeraldSecondary.copy(alpha = 0.35f))
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            modifier = Modifier.padding(start = 10.dp, end = 2.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Filled.MenuBook,
+                                                                contentDescription = null,
+                                                                tint = EmeraldSecondary,
+                                                                modifier = Modifier.size(14.dp)
+                                                            )
+                                                            Spacer(modifier = Modifier.width(4.dp))
+                                                            Text(
+                                                                text = subj,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.widthIn(max = 180.dp)
+                                                            )
+                                                            IconButton(
+                                                                onClick = {
+                                                                    editingSubjectTarget = courseName to idx
+                                                                    editingSubjectDraft = subj
+                                                                }
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Filled.Edit,
+                                                                    contentDescription = "Edit $subj",
+                                                                    tint = NavyPrimary,
+                                                                    modifier = Modifier.size(16.dp)
+                                                                )
+                                                            }
+                                                            IconButton(
+                                                                onClick = {
+                                                                    val updatedSubs = courseSubs.filterIndexed { i, _ -> i != idx }
+                                                                    val nextMap = effectiveCourseMap.toMutableMap()
+                                                                    nextMap[courseName] = updatedSubs
+                                                                    saveUpdatedMap(nextMap)
+                                                                }
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Filled.Delete,
+                                                                    contentDescription = "Remove $subj from $courseName",
+                                                                    tint = ErrorRed,
+                                                                    modifier = Modifier.size(16.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Add or bulk-paste subjects under THIS course
+                                        val draftText = subjectDraftByCourse[courseName].orEmpty()
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            OutlinedTextField(
+                                                value = draftText,
+                                                onValueChange = { updated ->
+                                                    subjectDraftByCourse = subjectDraftByCourse + (courseName to updated)
+                                                },
+                                                label = { Text("Add / Paste Subject(s) under $courseName") },
+                                                placeholder = { Text("Type one or paste list (Financial Reporting, Cost accounting...)") },
+                                                minLines = 1,
+                                                maxLines = 4,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("admin_add_subject_under_$courseName")
+                                            )
+                                            val parsedCount = remember(draftText) { parseBulkSubjectsInput(draftText).size }
+                                            Button(
+                                                onClick = {
+                                                    val newItems = parseBulkSubjectsInput(draftText)
+                                                    if (newItems.isNotEmpty()) {
+                                                        val mergedSubs = (courseSubs + newItems).distinct()
+                                                        val nextMap = effectiveCourseMap.toMutableMap()
+                                                        nextMap[courseName] = mergedSubs
+                                                        val remainingUnassigned = unassignedSubjects.filterNot { u ->
+                                                            newItems.any { it.equals(u, ignoreCase = true) }
+                                                        }
+                                                        saveUpdatedMap(nextMap, remainingUnassigned)
+                                                        subjectDraftByCourse = subjectDraftByCourse - courseName
+                                                    }
+                                                },
+                                                enabled = parsedCount > 0,
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
+                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                            ) {
+                                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = if (parsedCount > 1) "Add $parsedCount Subjects under $courseName"
+                                                    else "Add Subject under $courseName",
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (courseSubs.isNotEmpty()) {
+                                // Compact preview of subjects right under the collapsed course title
+                                Text(
+                                    text = courseSubs.joinToString(" • "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 42.dp)
+                                )
                             }
                         }
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = newCategoryInput,
-                        onValueChange = { newCategoryInput = it },
-                        label = { Text("Add new category (e.g. SSC / Railway)") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("admin_add_category_input")
-                    )
-                    Button(
-                        onClick = {
-                            val clean = newCategoryInput.trim()
-                            if (clean.length >= 2) {
-                                onSaveCategories((activeCategories + clean).distinct())
-                                newCategoryInput = ""
-                            }
-                        },
-                        enabled = newCategoryInput.trim().length >= 2,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
-                        modifier = Modifier.height(52.dp).testTag("admin_add_category_button")
+                // Unassigned / Previously Created Flat Subjects Helper
+                if (unassignedSubjects.isNotEmpty() && effectiveCourseMap.isNotEmpty()) {
+                    val moveTarget = targetCourseForMove.takeIf { it in effectiveCourseMap.keys }
+                        ?: effectiveCourseMap.keys.first()
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = AmberAccent.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, AmberAccent.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = "Add Category")
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Existing / Unlinked Subjects (${unassignedSubjects.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Select a Course, then tap any subject chip below (or tap Move All) to place them directly under that Course:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(effectiveCourseMap.keys.toList()) { c ->
+                                    FilterChip(
+                                        selected = moveTarget == c,
+                                        onClick = { targetCourseForMove = c },
+                                        label = { Text(c) }
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                unassignedSubjects.forEach { subj ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, NavyPrimary.copy(alpha = 0.30f))
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .clickable {
+                                                        val nextMap = effectiveCourseMap.toMutableMap()
+                                                        nextMap[moveTarget] = (nextMap[moveTarget].orEmpty() + subj).distinct()
+                                                        val remaining = unassignedSubjects.filterNot { it.equals(subj, ignoreCase = true) }
+                                                        saveUpdatedMap(nextMap, remaining)
+                                                        expandedCourse = moveTarget
+                                                    }
+                                                    .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                                            ) {
+                                                Icon(Icons.Filled.Add, contentDescription = null, tint = EmeraldSecondary, modifier = Modifier.size(14.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(subj, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    val remaining = unassignedSubjects.filterNot { it.equals(subj, ignoreCase = true) }
+                                                    if (courseSubjects.isNotEmpty()) {
+                                                        saveUpdatedMap(effectiveCourseMap, remaining)
+                                                    } else {
+                                                        onSaveSubjects(remaining.ifEmpty { activeSubjects.filterNot { it == subj } })
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(Icons.Filled.Close, contentDescription = "Remove $subj", tint = ErrorRed, modifier = Modifier.size(14.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    val nextMap = effectiveCourseMap.toMutableMap()
+                                    nextMap[moveTarget] = (nextMap[moveTarget].orEmpty() + unassignedSubjects).distinct()
+                                    saveUpdatedMap(nextMap, emptyList())
+                                    expandedCourse = moveTarget
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Text("Move All ${unassignedSubjects.size} Subjects under $moveTarget", fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // 3. Edit / Delete All Books (Prototype + Cloud)
+        // 2. Edit / Delete All Books (Prototype + Cloud)
         Card(
             shape = RoundedCornerShape(22.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -643,17 +900,17 @@ fun AdminCatalogManagerSection(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(book.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    "${book.subject} • ${book.category} • ${book.classLevel}",
+                                    "${book.category} • ${book.subject} • ${book.classLevel}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            IconButton(onClick = { onEditTextbook(book) }, modifier = Modifier.size(36.dp)) {
+                            IconButton(onClick = { onEditTextbook(book) }) {
                                 Icon(Icons.Filled.Edit, contentDescription = "Edit book", tint = NavyPrimary, modifier = Modifier.size(18.dp))
                             }
-                            IconButton(onClick = { onDeleteTextbook(book.id) }, modifier = Modifier.size(36.dp)) {
+                            IconButton(onClick = { onDeleteTextbook(book.id) }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "Delete book", tint = ErrorRed, modifier = Modifier.size(18.dp))
                             }
                         }
@@ -662,7 +919,7 @@ fun AdminCatalogManagerSection(
             }
         }
 
-        // 4. Edit / Delete All Notes & PDFs (Prototype + Cloud)
+        // 3. Edit / Delete All Notes & PDFs (Prototype + Cloud)
         val notesAndPdfs = studyMaterials.filter { it.category != "Video Lecture" }
         Card(
             shape = RoundedCornerShape(22.dp),
@@ -697,10 +954,10 @@ fun AdminCatalogManagerSection(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            IconButton(onClick = { onEditStudyMaterial(mat) }, modifier = Modifier.size(36.dp)) {
+                            IconButton(onClick = { onEditStudyMaterial(mat) }) {
                                 Icon(Icons.Filled.Edit, contentDescription = "Edit note", tint = NavyPrimary, modifier = Modifier.size(18.dp))
                             }
-                            IconButton(onClick = { onDeleteStudyMaterial(mat.id) }, modifier = Modifier.size(36.dp)) {
+                            IconButton(onClick = { onDeleteStudyMaterial(mat.id) }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "Delete note", tint = ErrorRed, modifier = Modifier.size(18.dp))
                             }
                         }
@@ -709,7 +966,7 @@ fun AdminCatalogManagerSection(
             }
         }
 
-        // 5. Edit / Delete All Quizzes & Test Series (Prototype + Cloud)
+        // 4. Edit / Delete All Quizzes & Test Series (Prototype + Cloud)
         Card(
             shape = RoundedCornerShape(22.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -736,17 +993,17 @@ fun AdminCatalogManagerSection(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(quiz.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    "${quiz.mode} • ${quiz.subject} • ${quiz.durationMinutes}m",
+                                    "${quiz.mode} • ${quiz.category} • ${quiz.subject} • ${quiz.durationMinutes}m",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            IconButton(onClick = { onEditAssessment(quiz) }, modifier = Modifier.size(36.dp)) {
+                            IconButton(onClick = { onEditAssessment(quiz) }) {
                                 Icon(Icons.Filled.Edit, contentDescription = "Edit quiz", tint = NavyPrimary, modifier = Modifier.size(18.dp))
                             }
-                            IconButton(onClick = { onDeleteAssessment(quiz.id) }, modifier = Modifier.size(36.dp)) {
+                            IconButton(onClick = { onDeleteAssessment(quiz.id) }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "Delete quiz", tint = ErrorRed, modifier = Modifier.size(18.dp))
                             }
                         }
@@ -757,10 +1014,10 @@ fun AdminCatalogManagerSection(
     }
 
     // Rename Subject Dialog
-    editingSubjectIndex?.let { idx ->
+    editingSubjectTarget?.let { (courseName, idx) ->
         AlertDialog(
-            onDismissRequest = { editingSubjectIndex = null },
-            title = { Text("Edit Subject Name", fontWeight = FontWeight.Bold) },
+            onDismissRequest = { editingSubjectTarget = null },
+            title = { Text("Edit Subject under $courseName", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = editingSubjectDraft,
@@ -773,31 +1030,34 @@ fun AdminCatalogManagerSection(
             confirmButton = {
                 Button(
                     onClick = {
-                        val clean = editingSubjectDraft.trim()
+                        val clean = editingSubjectDraft.trim().take(60)
                         if (clean.length >= 2) {
-                            val updated = activeSubjects.mapIndexed { i, old -> if (i == idx) clean else old }.distinct()
-                            onSaveSubjects(updated)
-                            editingSubjectIndex = null
+                            val currentSubs = effectiveCourseMap[courseName].orEmpty()
+                            val updatedSubs = currentSubs.mapIndexed { i, old -> if (i == idx) clean else old }.distinct()
+                            val nextMap = effectiveCourseMap.toMutableMap()
+                            nextMap[courseName] = updatedSubs
+                            saveUpdatedMap(nextMap)
+                            editingSubjectTarget = null
                         }
                     }
                 ) { Text("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { editingSubjectIndex = null }) { Text("Cancel") }
+                TextButton(onClick = { editingSubjectTarget = null }) { Text("Cancel") }
             }
         )
     }
 
-    // Rename Category Dialog
-    editingCategoryIndex?.let { idx ->
+    // Rename Course Dialog
+    editingCourseOldName?.let { oldCourse ->
         AlertDialog(
-            onDismissRequest = { editingCategoryIndex = null },
-            title = { Text("Edit Book Category", fontWeight = FontWeight.Bold) },
+            onDismissRequest = { editingCourseOldName = null },
+            title = { Text("Rename Course", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
-                    value = editingCategoryDraft,
-                    onValueChange = { editingCategoryDraft = it },
-                    label = { Text("Category Name") },
+                    value = editingCourseDraft,
+                    onValueChange = { editingCourseDraft = it },
+                    label = { Text("Course Name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -805,17 +1065,26 @@ fun AdminCatalogManagerSection(
             confirmButton = {
                 Button(
                     onClick = {
-                        val clean = editingCategoryDraft.trim()
+                        val clean = editingCourseDraft.trim().take(50)
                         if (clean.length >= 2) {
-                            val updated = activeCategories.mapIndexed { i, old -> if (i == idx) clean else old }.distinct()
-                            onSaveCategories(updated)
-                            editingCategoryIndex = null
+                            val nextMap = linkedMapOf<String, List<String>>()
+                            effectiveCourseMap.forEach { (k, v) ->
+                                if (k.equals(oldCourse, ignoreCase = true)) {
+                                    nextMap[clean] = (nextMap[clean].orEmpty() + v).distinct()
+                                } else {
+                                    nextMap[k] = v
+                                }
+                            }
+                            saveUpdatedMap(nextMap)
+                            if (expandedCourse.equals(oldCourse, ignoreCase = true)) expandedCourse = clean
+                            if (targetCourseForMove.equals(oldCourse, ignoreCase = true)) targetCourseForMove = clean
+                            editingCourseOldName = null
                         }
                     }
                 ) { Text("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { editingCategoryIndex = null }) { Text("Cancel") }
+                TextButton(onClick = { editingCourseOldName = null }) { Text("Cancel") }
             }
         )
     }
@@ -997,6 +1266,7 @@ fun EditTextbookDialog(
     uploadPreset: String,
     subjects: List<String>,
     categories: List<String>,
+    courseSubjects: Map<String, List<String>> = emptyMap(),
     onDismiss: () -> Unit,
     onSave: (
         title: String, subject: String, classLevel: String, category: String,
@@ -1018,6 +1288,14 @@ fun EditTextbookDialog(
     var coverImageUrl by remember(book.id) { mutableStateOf(book.coverImageUrl) }
     var bookPdfUrl by remember(book.id) { mutableStateOf(book.bookPdfUrl) }
     var allowDownload by remember(book.id) { mutableStateOf(book.allowDownload) }
+
+    val availableSubjects = remember(courseSubjects, category, subjects) {
+        val mapped = courseSubjects.entries
+            .firstOrNull { it.key.trim().equals(category.trim(), ignoreCase = true) }
+            ?.value
+            .orEmpty()
+        if (mapped.isNotEmpty()) mapped else subjects
+    }
 
     var isUploadingPdf by remember { mutableStateOf(false) }
     var pdfProgress by remember { mutableFloatStateOf(0f) }
@@ -1063,13 +1341,28 @@ fun EditTextbookDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Book Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("Subject", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text("Course / Category", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(subjects) { s -> FilterChip(selected = subject == s, onClick = { subject = s }, label = { Text(s) }) }
+                    items(categories) { c ->
+                        FilterChip(
+                            selected = category == c,
+                            onClick = {
+                                category = c
+                                val mapped = courseSubjects.entries
+                                    .firstOrNull { it.key.trim().equals(c.trim(), ignoreCase = true) }
+                                    ?.value
+                                    .orEmpty()
+                                if (mapped.isNotEmpty() && mapped.none { it.equals(subject, ignoreCase = true) }) {
+                                    subject = mapped.first()
+                                }
+                            },
+                            label = { Text(c) }
+                        )
+                    }
                 }
-                Text("Category", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text("Subject (under $category)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(categories) { c -> FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) }) }
+                    items(availableSubjects) { s -> FilterChip(selected = subject == s, onClick = { subject = s }, label = { Text(s) }) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = classLevel, onValueChange = { classLevel = it }, label = { Text("Class") }, singleLine = true, modifier = Modifier.weight(1f))

@@ -70,11 +70,16 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.firebase.CoAdminSecurity
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.ModalBottomSheet
+import com.example.data.model.CatalogHierarchy
 import com.example.data.model.Chapter
 import com.example.data.model.CoachingCatalog
 import com.example.data.model.CoachingCourse
@@ -93,16 +98,18 @@ import com.example.ui.theme.FinzoYellow
 import com.example.ui.theme.subjectColor
 import com.example.util.ContentShareHelper
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(
     textbooks: List<Textbook>,
     readingProgressList: List<ReadingProgress>,
     activeCategories: List<String> = CurriculumCatalog.categories.filterNot { it == "All" },
     activeSubjects: List<String> = CurriculumCatalog.allSubjects,
+    courseSubjects: Map<String, List<String>> = emptyMap(),
     savedCourseIds: Set<String> = emptySet(),
     onToggleSaveCourse: (CoachingCourse) -> Unit = {},
     onOpenPractice: () -> Unit = {},
+    onOpenNotesAndVideos: (initialTab: Int) -> Unit = {},
     onOpenBook: (String) -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -117,8 +124,37 @@ fun LibraryScreen(
     val progressByBook = remember(readingProgressList) {
         readingProgressList.associateBy { it.bookId }
     }
-    val categoryOptions = remember(activeCategories) { listOf("All") + activeCategories.distinct() }
-    val subjectOptions = remember(activeSubjects) { listOf("All") + activeSubjects.distinct() }
+    val orderedCourses = remember(courseSubjects, activeCategories) {
+        val map = linkedMapOf<String, List<String>>()
+        (courseSubjects.keys + activeCategories)
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+            .distinct()
+            .forEach { course ->
+                val subs = courseSubjects.entries
+                    .firstOrNull { it.key.trim().equals(course, ignoreCase = true) }
+                    ?.value
+                    .orEmpty()
+                map[course] = subs
+            }
+        map
+    }
+    val visibleHierarchyCourses = remember(orderedCourses, searchQuery) {
+        orderedCourses.entries.filter { (course, subs) ->
+            searchQuery.isBlank() ||
+                course.contains(searchQuery, ignoreCase = true) ||
+                subs.any { it.contains(searchQuery, ignoreCase = true) }
+        }
+    }
+    val categoryOptions = remember(orderedCourses) { listOf("All") + orderedCourses.keys }
+    val subjectOptions = remember(courseSubjects, selectedCategory, activeSubjects) {
+        val subs = if (selectedCategory == "All") {
+            activeSubjects
+        } else {
+            CatalogHierarchy.subjectsForCourse(courseSubjects, selectedCategory, activeSubjects)
+        }
+        listOf("All") + subs.distinct()
+    }
 
     val filteredCourses = remember(searchQuery, sortMode) {
         val base = CoachingCatalog.coachingCourses.filter { c ->
@@ -140,8 +176,11 @@ fun LibraryScreen(
             val matchesQuery = searchQuery.isBlank() ||
                 book.title.contains(searchQuery, ignoreCase = true) ||
                 book.subject.contains(searchQuery, ignoreCase = true) ||
-                book.classLevel.contains(searchQuery, ignoreCase = true)
-            val matchesCat = selectedCategory == "All" || book.category == selectedCategory
+                book.classLevel.contains(searchQuery, ignoreCase = true) ||
+                book.category.contains(searchQuery, ignoreCase = true)
+            val matchesCat = selectedCategory == "All" ||
+                book.category.equals(selectedCategory, ignoreCase = true) ||
+                book.classLevel.equals(selectedCategory, ignoreCase = true)
             val matchesSubj = selectedSubject == "All" || book.subject.equals(selectedSubject, ignoreCase = true)
             val matchesBoard = selectedBoard == "All" || book.board.equals(selectedBoard, ignoreCase = true)
             matchesQuery && matchesCat && matchesSubj && matchesBoard
@@ -247,6 +286,193 @@ fun LibraryScreen(
             }
         }
 
+        // Course -> Subjects Hierarchy Section (Admin-configured Courses with Subjects directly underneath)
+        val hierarchyToShow = visibleHierarchyCourses.filter { it.value.isNotEmpty() }
+        if (hierarchyToShow.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Courses & Subjects",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (selectedCategory != "All" || selectedSubject != "All") {
+                            OutlinedButton(
+                                onClick = {
+                                    selectedCategory = "All"
+                                    selectedSubject = "All"
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text("Show All", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    hierarchyToShow.forEach { (courseName, courseSubs) ->
+                        val isCourseSelected = selectedCategory.equals(courseName, ignoreCase = true)
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isCourseSelected) FinzoYellow.copy(alpha = 0.14f)
+                                else MaterialTheme.colorScheme.surface
+                            ),
+                            border = BorderStroke(
+                                width = if (isCourseSelected) 1.5.dp else 1.dp,
+                                color = if (isCourseSelected) FinzoYellow else MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)
+                            ),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("student_course_card_$courseName")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (isCourseSelected) {
+                                                selectedCategory = "All"
+                                                selectedSubject = "All"
+                                            } else {
+                                                selectedCategory = courseName
+                                                if (courseSubs.none { it.equals(selectedSubject, ignoreCase = true) }) {
+                                                    selectedSubject = "All"
+                                                }
+                                            }
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(FinzoYellow),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.School,
+                                            contentDescription = null,
+                                            tint = FinzoCharcoal,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = courseName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${courseSubs.size} Subjects • Tap a subject below to study",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (isCourseSelected) FinzoCharcoal else MaterialTheme.colorScheme.surfaceVariant
+                                    ) {
+                                        Text(
+                                            text = if (isCourseSelected) "Selected" else "Explore",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isCourseSelected) FinzoYellow else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+
+                                // Nested Subjects directly underneath the Course
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                        contentDescription = null,
+                                        tint = AmberAccent,
+                                        modifier = Modifier
+                                            .padding(top = 10.dp)
+                                            .size(18.dp)
+                                    )
+                                    FlowRow(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        courseSubs.forEach { subj ->
+                                            val isSubjSelected = isCourseSelected &&
+                                                selectedSubject.equals(subj, ignoreCase = true)
+                                            FilterChip(
+                                                selected = isSubjSelected,
+                                                onClick = {
+                                                    if (isSubjSelected) {
+                                                        selectedSubject = "All"
+                                                    } else {
+                                                        selectedCategory = courseName
+                                                        selectedSubject = subj
+                                                    }
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = subj,
+                                                        fontWeight = if (isSubjSelected) FontWeight.Bold else FontWeight.Medium
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (isCourseSelected) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { onOpenNotesAndVideos(2) },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Notes & Videos", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        }
+                                        Button(
+                                            onClick = onOpenPractice,
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = FinzoCharcoal, contentColor = FinzoYellow),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Filled.Quiz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Mock Tests", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Coaching Courses Section (CIA Part 1, Part 2, CMA, CS)
         if (filteredCourses.isNotEmpty()) {
             item {
@@ -332,13 +558,21 @@ fun LibraryScreen(
             }
         }
 
-        // Class Category Chips
+        // Class / Course Category Chips
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(categoryOptions) { category ->
                     FilterChip(
                         selected = selectedCategory == category,
-                        onClick = { selectedCategory = category },
+                        onClick = {
+                            selectedCategory = category
+                            if (category != "All") {
+                                val mappedSubs = CatalogHierarchy.subjectsForCourse(courseSubjects, category, emptyList())
+                                if (mappedSubs.isNotEmpty() && mappedSubs.none { it.equals(selectedSubject, ignoreCase = true) }) {
+                                    selectedSubject = "All"
+                                }
+                            }
+                        },
                         label = { Text(category) }
                     )
                 }

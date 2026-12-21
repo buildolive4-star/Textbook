@@ -434,6 +434,8 @@ private fun AuthenticatedTextbookShell(
     val activeLeaderboard by mainViewModel.activeLeaderboard.collectAsStateWithLifecycle()
     val activeSubjects by mainViewModel.activeSubjects.collectAsStateWithLifecycle()
     val activeCategories by mainViewModel.activeCategories.collectAsStateWithLifecycle()
+    val courseSubjectsMap by mainViewModel.courseSubjectsMap.collectAsStateWithLifecycle()
+    val unassignedSubjects by mainViewModel.unassignedSubjects.collectAsStateWithLifecycle()
     val statusBanner by mainViewModel.statusBanner.collectAsStateWithLifecycle()
 
     val blogs by coachingViewModel.blogs.collectAsStateWithLifecycle()
@@ -776,11 +778,13 @@ private fun AuthenticatedTextbookShell(
                                 readingProgressList = readingProgressList,
                                 activeCategories = activeCategories,
                                 activeSubjects = activeSubjects,
+                                courseSubjects = courseSubjectsMap,
                                 savedCourseIds = savedCourseIds,
                                 onToggleSaveCourse = { course ->
                                     mainViewModel.toggleSavedMaterial(course.id, "COURSE", course.title, course.shortCode)
                                 },
                                 onOpenPractice = { navigateTopLevel(Routes.PRACTICE) },
+                                onOpenNotesAndVideos = { tab -> navController.navigate(Routes.notesVideos(tab)) },
                                 onOpenBook = { bookId ->
                                     mainViewModel.selectBookForChapters(bookId)
                                     navController.navigate(Routes.bookDetail(bookId))
@@ -801,6 +805,8 @@ private fun AuthenticatedTextbookShell(
                                 assessments = assessments,
                                 attempts = quizAttempts,
                                 leaderboardEntries = activeLeaderboard,
+                                courseSubjects = courseSubjectsMap,
+                                activeCategories = activeCategories,
                                 currentUserId = currentUserId,
                                 studentName = profile?.displayName ?: displayName,
                                 isPaidUser = isPaidUser,
@@ -960,6 +966,8 @@ private fun AuthenticatedTextbookShell(
                             blogs = blogs,
                             activeSubjects = activeSubjects,
                             activeCategories = activeCategories,
+                            courseSubjects = courseSubjectsMap,
+                            unassignedSubjects = unassignedSubjects,
                             onBackToUserPanel = {
                                 mainViewModel.clearBlockedNotice()
                                 navController.popBackStack()
@@ -1025,6 +1033,7 @@ private fun AuthenticatedTextbookShell(
                             onDeleteBlog = { id -> coachingViewModel.deleteBlogArticle(id) },
                             onMarkAlertRead = { id -> coachingViewModel.markAdminAlertRead(id) },
                             onMarkAllAlertsRead = { coachingViewModel.markAllAdminAlertsRead(adminAlerts) },
+                            onSaveCourseCatalog = { map, extra -> mainViewModel.saveCourseCatalog(map, extra) },
                             onSaveSubjects = { list -> mainViewModel.saveCatalogSubjects(list) },
                             onSaveCategories = { list -> mainViewModel.saveCatalogCategories(list) },
                             onSyncCatalogToCloud = { mainViewModel.syncStarterCurriculumToCloud() }
@@ -1124,6 +1133,8 @@ private fun AuthenticatedTextbookShell(
                             liveClasses = liveClasses,
                             materials = studyMaterials,
                             savedMaterials = savedMaterials,
+                            courseSubjects = courseSubjectsMap,
+                            activeCategories = activeCategories,
                             initialTab = tab,
                             isPaidUser = isPaidUser,
                             studentName = profile?.displayName ?: displayName,

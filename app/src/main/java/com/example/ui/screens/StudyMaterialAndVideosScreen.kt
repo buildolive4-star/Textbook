@@ -88,6 +88,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.example.data.cloudinary.CloudinaryService
 import com.example.data.firebase.CoAdminSecurity
+import com.example.data.model.CatalogHierarchy
 import com.example.data.model.LiveClass
 import com.example.data.model.SavedMaterial
 import com.example.data.model.StudyMaterial
@@ -118,6 +119,8 @@ fun StudyMaterialAndVideosScreen(
     liveClasses: List<LiveClass>,
     materials: List<StudyMaterial>,
     savedMaterials: List<SavedMaterial>,
+    courseSubjects: Map<String, List<String>> = emptyMap(),
+    activeCategories: List<String> = emptyList(),
     isPaidUser: Boolean = false,
     studentName: String = "Student",
     initialTab: Int = 0, // 0 = Live (Zoom), 1 = Video Lectures (Cloudinary), 2 = Notes & PDFs
@@ -132,6 +135,8 @@ fun StudyMaterialAndVideosScreen(
 
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var selectedCategory by remember { mutableStateOf("All") }
+    var selectedCourse by remember { mutableStateOf("All") }
+    var selectedSubject by remember { mutableStateOf("All") }
     var openedMaterial by remember { mutableStateOf<StudyMaterial?>(null) }
     var activePdfViewerMaterial by remember { mutableStateOf<StudyMaterial?>(null) }
     var activeZoomLiveClass by remember { mutableStateOf<LiveClass?>(null) }
@@ -143,12 +148,37 @@ fun StudyMaterialAndVideosScreen(
         "All", "Formula Sheet", "Revision Notes", "Important Questions", "Previous Year Papers", "Chapter Notes"
     )
 
-    val videosList = remember(materials) {
-        materials.filter { it.category == "Video Lecture" }
+    val courseOptions = remember(courseSubjects, activeCategories) {
+        listOf("All") + (courseSubjects.keys + activeCategories).map { it.trim() }.filter { it.length >= 2 }.distinct()
     }
-    val notesList = remember(materials, selectedCategory) {
+    val nestedCourseSubjects = remember(courseSubjects, selectedCourse) {
+        if (selectedCourse == "All") emptyList()
+        else CatalogHierarchy.subjectsForCourse(courseSubjects, selectedCourse, emptyList())
+    }
+
+    fun matchesCourseAndSubject(itemClass: String, itemSubject: String, itemTitle: String): Boolean {
+        val courseMatches = if (selectedCourse == "All") {
+            true
+        } else {
+            itemClass.equals(selectedCourse, ignoreCase = true) ||
+                itemTitle.contains(selectedCourse, ignoreCase = true) ||
+                nestedCourseSubjects.any { it.equals(itemSubject, ignoreCase = true) }
+        }
+        val subjectMatches = selectedSubject == "All" || itemSubject.equals(selectedSubject, ignoreCase = true)
+        return courseMatches && subjectMatches
+    }
+
+    val filteredLiveClasses = remember(liveClasses, selectedCourse, selectedSubject, nestedCourseSubjects) {
+        liveClasses.filter { matchesCourseAndSubject(it.classLevel, it.subject, it.title) }
+    }
+    val videosList = remember(materials, selectedCourse, selectedSubject, nestedCourseSubjects) {
+        materials.filter { it.category == "Video Lecture" }
+            .filter { matchesCourseAndSubject(it.classLevel, it.subject, it.title) }
+    }
+    val notesList = remember(materials, selectedCategory, selectedCourse, selectedSubject, nestedCourseSubjects) {
         materials.filter { it.category != "Video Lecture" }
             .filter { selectedCategory == "All" || it.category == selectedCategory }
+            .filter { matchesCourseAndSubject(it.classLevel, it.subject, it.title) }
     }
 
     Scaffold(
@@ -209,9 +239,41 @@ fun StudyMaterialAndVideosScreen(
                 )
             }
 
+            if (courseOptions.size > 1) {
+                LazyRow(
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(courseOptions) { course ->
+                        FilterChip(
+                            selected = selectedCourse == course,
+                            onClick = {
+                                selectedCourse = course
+                                selectedSubject = "All"
+                            },
+                            label = { Text(course) }
+                        )
+                    }
+                }
+                if (nestedCourseSubjects.isNotEmpty()) {
+                    LazyRow(
+                        contentPadding = PaddingValues(start = 24.dp, end = 16.dp, top = 2.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(listOf("All") + nestedCourseSubjects) { subj ->
+                            FilterChip(
+                                selected = selectedSubject == subj,
+                                onClick = { selectedSubject = subj },
+                                label = { Text(if (subj == "All") "All ($selectedCourse)" else subj) }
+                            )
+                        }
+                    }
+                }
+            }
+
             if (activeTab == 2) {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(noteCategories) { cat ->
@@ -230,7 +292,7 @@ fun StudyMaterialAndVideosScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    if (liveClasses.isEmpty()) {
+                    if (filteredLiveClasses.isEmpty()) {
                         item {
                             Card(
                                 shape = RoundedCornerShape(22.dp),
@@ -262,7 +324,7 @@ fun StudyMaterialAndVideosScreen(
                             }
                         }
                     } else {
-                        items(liveClasses, key = { it.id }) { live ->
+                        items(filteredLiveClasses, key = { it.id }) { live ->
                             val accent = subjectColor(live.subject)
                             val hasLiveThumb = CoAdminSecurity.isValidHttpsUrl(live.thumbnailUrl)
                             Card(

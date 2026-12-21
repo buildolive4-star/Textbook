@@ -75,6 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.Assessment
+import com.example.data.model.CatalogHierarchy
 import com.example.data.model.LeaderboardEntry
 import com.example.data.model.QuizAttempt
 import com.example.ui.components.SponsoredAdBannerCard
@@ -115,6 +116,8 @@ fun QuizAndExamScreen(
     assessments: List<Assessment>,
     attempts: List<QuizAttempt>,
     leaderboardEntries: List<LeaderboardEntry> = emptyList(),
+    courseSubjects: Map<String, List<String>> = emptyMap(),
+    activeCategories: List<String> = emptyList(),
     currentUserId: String = "",
     studentName: String = "Finzo Scholar",
     isPaidUser: Boolean = false,
@@ -138,9 +141,19 @@ fun QuizAndExamScreen(
     var hubTab by remember { mutableIntStateOf(0) } // 0 = Mock Exams (Virtual Exam), 1 = Chapter Quizzes
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
+    var selectedSubjectFilter by remember { mutableStateOf("All") }
     var leaderboardSheetAssessment by remember { mutableStateOf<Assessment?>(null) }
 
-    val examFilterCategories = listOf("All", "CIA Part 1", "CIA Part 2", "Full Mock", "Chapter-wise", "Board")
+    val examFilterCategories = remember(courseSubjects, activeCategories) {
+        (listOf("All") +
+            (courseSubjects.keys + activeCategories).map { it.trim() }.filter { it.length >= 2 } +
+            listOf("CIA Part 1", "CIA Part 2", "Full Mock", "Chapter-wise", "Board"))
+            .distinct()
+    }
+    val nestedCourseSubjects = remember(courseSubjects, selectedCategory) {
+        if (selectedCategory == "All") emptyList()
+        else CatalogHierarchy.subjectsForCourse(courseSubjects, selectedCategory, emptyList())
+    }
 
     BackHandler(enabled = stage !is PracticeStage.Hub) {
         stage = PracticeStage.Hub
@@ -194,9 +207,26 @@ fun QuizAndExamScreen(
                             items(examFilterCategories) { cat ->
                                 FilterChip(
                                     selected = selectedCategory == cat,
-                                    onClick = { selectedCategory = cat },
+                                    onClick = {
+                                        selectedCategory = cat
+                                        selectedSubjectFilter = "All"
+                                    },
                                     label = { Text(cat) }
                                 )
+                            }
+                        }
+                        if (nestedCourseSubjects.isNotEmpty()) {
+                            LazyRow(
+                                contentPadding = PaddingValues(start = 24.dp, end = 16.dp, bottom = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(listOf("All") + nestedCourseSubjects) { subj ->
+                                    FilterChip(
+                                        selected = selectedSubjectFilter == subj,
+                                        onClick = { selectedSubjectFilter = subj },
+                                        label = { Text(if (subj == "All") "All ($selectedCategory)" else subj) }
+                                    )
+                                }
                             }
                         }
                         TabRow(selectedTabIndex = hubTab) {
@@ -220,17 +250,24 @@ fun QuizAndExamScreen(
                     val queryMatches = searchQuery.isBlank() ||
                         item.title.contains(searchQuery, ignoreCase = true) ||
                         item.subject.contains(searchQuery, ignoreCase = true) ||
-                        item.category.contains(searchQuery, ignoreCase = true)
+                        item.category.contains(searchQuery, ignoreCase = true) ||
+                        item.classLevel.contains(searchQuery, ignoreCase = true)
                     val categoryMatches = when (selectedCategory) {
                         "All" -> true
-                        "CIA Part 1" -> item.subject.contains("CIA Part 1", ignoreCase = true) || item.title.contains("Part 1", ignoreCase = true)
-                        "CIA Part 2" -> item.subject.contains("CIA Part 2", ignoreCase = true) || item.title.contains("Part 2", ignoreCase = true)
+                        "CIA Part 1" -> item.subject.contains("CIA Part 1", ignoreCase = true) || item.title.contains("Part 1", ignoreCase = true) || item.classLevel.contains("CIA Part 1", ignoreCase = true)
+                        "CIA Part 2" -> item.subject.contains("CIA Part 2", ignoreCase = true) || item.title.contains("Part 2", ignoreCase = true) || item.classLevel.contains("CIA Part 2", ignoreCase = true)
                         "Full Mock" -> item.category.contains("Full Mock", ignoreCase = true) || item.category.contains("Mock", ignoreCase = true)
                         "Chapter-wise" -> item.category.contains("Chapter", ignoreCase = true)
                         "Board" -> !item.subject.contains("CIA", ignoreCase = true)
-                        else -> true
+                        else -> item.classLevel.equals(selectedCategory, ignoreCase = true) ||
+                            item.category.equals(selectedCategory, ignoreCase = true) ||
+                            item.subject.equals(selectedCategory, ignoreCase = true) ||
+                            item.title.contains(selectedCategory, ignoreCase = true) ||
+                            nestedCourseSubjects.any { it.equals(item.subject, ignoreCase = true) }
                     }
-                    modeMatches && queryMatches && categoryMatches
+                    val subjectMatches = selectedSubjectFilter == "All" ||
+                        item.subject.equals(selectedSubjectFilter, ignoreCase = true)
+                    modeMatches && queryMatches && categoryMatches && subjectMatches
                 }
 
                 LazyColumn(

@@ -429,6 +429,20 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "studentName", "studentEmail", "eventType", "summary", "readByAdmin", "createdAt"]
+    },
+    "CatalogConfig": {
+      "title": "CatalogConfig",
+      "description": "Global Admin-managed courses, nested subjects per course, and hidden starter IDs.",
+      "type": "object",
+      "properties": {
+        "subjects": { "type": "array", "description": "Flattened list of subjects across courses" },
+        "categories": { "type": "array", "description": "Ordered list of courses / categories" },
+        "courseSubjects": { "type": "object", "description": "Map of Course name to ordered list of Subjects under that Course" },
+        "hiddenItemIds": { "type": "array" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -523,6 +537,10 @@
     "/adminAlerts/{alertId}": {
       "schema": "AdminStudentAlert",
       "description": "Real-time student activity intimation alerts visible to Main Admins."
+    },
+    "/catalogConfig/{configId}": {
+      "schema": "CatalogConfig",
+      "description": "Global Course -> Subjects hierarchy and hidden starter items managed by Admin/Educators."
     }
   }
 }

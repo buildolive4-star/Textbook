@@ -106,6 +106,7 @@ import com.example.data.firebase.CoAdminSecurity
 import com.example.data.model.AdminStudentAlert
 import com.example.data.model.Assessment
 import com.example.data.model.BlogArticle
+import com.example.data.model.CatalogHierarchy
 import com.example.data.model.CoAdminAccount
 import com.example.data.model.CoAdminSession
 import com.example.data.model.CurriculumCatalog
@@ -146,6 +147,8 @@ fun AdminPanelScreen(
     blogs: List<BlogArticle> = emptyList(),
     activeSubjects: List<String>,
     activeCategories: List<String>,
+    courseSubjects: Map<String, List<String>> = emptyMap(),
+    unassignedSubjects: List<String> = emptyList(),
     onBackToUserPanel: () -> Unit,
     onLockCoAdminSession: () -> Unit,
     onCreateCoAdmin: (name: String, password: String, onDone: () -> Unit) -> Unit,
@@ -216,6 +219,7 @@ fun AdminPanelScreen(
     onDeleteBlog: (blogId: String) -> Unit = {},
     onMarkAlertRead: (alertId: String) -> Unit = {},
     onMarkAllAlertsRead: () -> Unit = {},
+    onSaveCourseCatalog: (courseSubjects: Map<String, List<String>>, extraSubjects: List<String>) -> Unit = { _, _ -> },
     onSaveSubjects: (List<String>) -> Unit,
     onSaveCategories: (List<String>) -> Unit,
     onSyncCatalogToCloud: () -> Unit
@@ -305,7 +309,7 @@ fun AdminPanelScreen(
             add("Cloudinary Media")
             add("Live (Zoom)")
             add("Textbooks")
-            add("Edit All / Subjects")
+            add("Courses & Subjects")
             if (isMainAdmin) add("Co-Admins")
         }
     }
@@ -431,6 +435,7 @@ fun AdminPanelScreen(
                                 uploadPreset = savedUploadPreset,
                                 subjects = activeSubjects,
                                 categories = activeCategories,
+                                courseSubjects = courseSubjects,
                                 defaultAuthor = if (isMainAdmin) "Gmsisuccess Faculty" else coAdminSession?.coAdminName ?: "Faculty",
                                 onPublishFullAssessment = onPublishFullAssessment,
                                 onPublishStudyMaterial = onPublishStudyMaterial,
@@ -444,6 +449,8 @@ fun AdminPanelScreen(
                                 cloudName = savedCloudName,
                                 uploadPreset = savedUploadPreset,
                                 subjects = activeSubjects,
+                                categories = activeCategories,
+                                courseSubjects = courseSubjects,
                                 onPublishMaterial = onPublishStudyMaterial,
                                 onPublishAssessment = onPublishAssessment,
                                 onPublishAnnouncement = onPublishAnnouncement
@@ -480,6 +487,8 @@ fun AdminPanelScreen(
                                 cloudName = savedCloudName,
                                 uploadPreset = savedUploadPreset,
                                 subjects = activeSubjects,
+                                categories = activeCategories,
+                                courseSubjects = courseSubjects,
                                 onPublish = onPublishStudyMaterial
                             )
                         }
@@ -609,6 +618,8 @@ fun AdminPanelScreen(
                         item {
                             ZoomLiveClassForm(
                                 subjects = activeSubjects,
+                                categories = activeCategories,
+                                courseSubjects = courseSubjects,
                                 defaultTeacher = if (isMainAdmin) "Gmsisuccess Admin" else coAdminSession?.coAdminName ?: "Faculty",
                                 onPublish = onPublishLiveClass
                             )
@@ -669,19 +680,23 @@ fun AdminPanelScreen(
                                 uploadPreset = savedUploadPreset,
                                 subjects = activeSubjects,
                                 categories = activeCategories,
+                                courseSubjects = courseSubjects,
                                 onPublish = onPublishTextbook
                             )
                         }
                     }
 
-                    selectedTabName == "Edit All / Subjects" -> {
+                    selectedTabName == "Courses & Subjects" -> {
                         item {
                             AdminCatalogManagerSection(
                                 activeSubjects = activeSubjects,
                                 activeCategories = activeCategories,
+                                courseSubjects = courseSubjects,
+                                unassignedSubjects = unassignedSubjects,
                                 textbooks = textbooks,
                                 studyMaterials = allStudyMaterials,
                                 assessments = assessments,
+                                onSaveCourseCatalog = onSaveCourseCatalog,
                                 onSaveSubjects = onSaveSubjects,
                                 onSaveCategories = onSaveCategories,
                                 onEditTextbook = { editingBook = it },
@@ -801,6 +816,7 @@ fun AdminPanelScreen(
             uploadPreset = savedUploadPreset,
             subjects = activeSubjects,
             categories = activeCategories,
+            courseSubjects = courseSubjects,
             onDismiss = { editingBook = null },
             onSave = { title, subj, cls, cat, brd, med, desc, prem, cover, pdfUrl, allowDl ->
                 onUpdateTextbook(book, title, subj, cls, cat, brd, med, desc, prem, cover, pdfUrl, allowDl) {
@@ -977,11 +993,22 @@ private fun AdminStatChip(label: String, value: String, accent: Color, modifier:
 @Composable
 private fun ZoomLiveClassForm(
     subjects: List<String>,
+    categories: List<String> = emptyList(),
+    courseSubjects: Map<String, List<String>> = emptyMap(),
     defaultTeacher: String,
     onPublish: (String, String, String, String, String, String, String, String, Boolean, String, Boolean, () -> Unit) -> Unit
 ) {
+    val allCourses = remember(courseSubjects, categories) {
+        listOf("All") + (courseSubjects.keys + categories).map { it.trim() }.filter { it.length >= 2 }.distinct()
+    }
+    var selectedCourse by remember(allCourses) { mutableStateOf("All") }
+    val filteredSubjects = remember(courseSubjects, selectedCourse, subjects) {
+        if (selectedCourse == "All") subjects
+        else CatalogHierarchy.subjectsForCourse(courseSubjects, selectedCourse, subjects)
+    }
+
     var title by remember { mutableStateOf("") }
-    var subject by remember(subjects) { mutableStateOf(subjects.firstOrNull() ?: "Mathematics") }
+    var subject by remember(filteredSubjects) { mutableStateOf(filteredSubjects.firstOrNull() ?: "Mathematics") }
     var classLevel by remember { mutableStateOf("Class 10") }
     var teacherName by remember { mutableStateOf(defaultTeacher) }
     var scheduleLabel by remember { mutableStateOf("Today • 6:00 PM IST") }
@@ -1012,8 +1039,34 @@ private fun ZoomLiveClassForm(
                 placeholder = { Text("e.g. Quadratic Equations Doubt Class") },
                 modifier = Modifier.fillMaxWidth().testTag("zoom_title_input")
             )
+            if (allCourses.size > 1) {
+                Text("Course", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(allCourses) { c ->
+                        FilterChip(
+                            selected = selectedCourse == c,
+                            onClick = {
+                                selectedCourse = c
+                                if (c != "All") {
+                                    classLevel = c.take(30)
+                                    val subs = CatalogHierarchy.subjectsForCourse(courseSubjects, c, subjects)
+                                    if (subs.isNotEmpty() && subs.none { it.equals(subject, ignoreCase = true) }) {
+                                        subject = subs.first()
+                                    }
+                                }
+                            },
+                            label = { Text(c) }
+                        )
+                    }
+                }
+            }
+            Text(
+                text = if (selectedCourse == "All") "Subject" else "Subject (under $selectedCourse)",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(subjects) { s ->
+                items(filteredSubjects) { s ->
                     FilterChip(selected = subject == s, onClick = { subject = s }, label = { Text(s) })
                 }
             }
@@ -1173,10 +1226,10 @@ private fun AdminLiveClassRow(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onEdit) {
                         Icon(Icons.Filled.Edit, contentDescription = "Edit live class", tint = NavyPrimary, modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onDelete) {
                         Icon(Icons.Filled.Delete, contentDescription = "Delete live class", tint = ErrorRed, modifier = Modifier.size(18.dp))
                     }
                 }
@@ -1245,13 +1298,24 @@ private fun CloudinaryLectureForm(
     cloudName: String,
     uploadPreset: String,
     subjects: List<String>,
+    categories: List<String> = emptyList(),
+    courseSubjects: Map<String, List<String>> = emptyMap(),
     onPublish: (String, String, String, String, String, String, String, String, Int, Boolean, Boolean, String, Boolean, () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val allCourses = remember(courseSubjects, categories) {
+        listOf("All") + (courseSubjects.keys + categories).map { it.trim() }.filter { it.length >= 2 }.distinct()
+    }
+    var selectedCourse by remember(allCourses) { mutableStateOf("All") }
+    val filteredSubjects = remember(courseSubjects, selectedCourse, subjects) {
+        if (selectedCourse == "All") subjects
+        else CatalogHierarchy.subjectsForCourse(courseSubjects, selectedCourse, subjects)
+    }
+
     var title by remember { mutableStateOf("") }
-    var subject by remember(subjects) { mutableStateOf(subjects.firstOrNull() ?: "Mathematics") }
+    var subject by remember(filteredSubjects) { mutableStateOf(filteredSubjects.firstOrNull() ?: "Mathematics") }
     var classLevel by remember { mutableStateOf("Class 10") }
     var chapterTitle by remember { mutableStateOf("Chapter 1") }
     var durationStr by remember { mutableStateOf("20") }
@@ -1418,8 +1482,34 @@ private fun CloudinaryLectureForm(
                 placeholder = { Text("e.g. Real Numbers One-Shot Lecture") },
                 modifier = Modifier.fillMaxWidth().testTag("cloudinary_title_input")
             )
+            if (allCourses.size > 1) {
+                Text("Course", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(allCourses) { c ->
+                        FilterChip(
+                            selected = selectedCourse == c,
+                            onClick = {
+                                selectedCourse = c
+                                if (c != "All") {
+                                    classLevel = c.take(30)
+                                    val subs = CatalogHierarchy.subjectsForCourse(courseSubjects, c, subjects)
+                                    if (subs.isNotEmpty() && subs.none { it.equals(subject, ignoreCase = true) }) {
+                                        subject = subs.first()
+                                    }
+                                }
+                            },
+                            label = { Text(c) }
+                        )
+                    }
+                }
+            }
+            Text(
+                text = if (selectedCourse == "All") "Subject" else "Subject (under $selectedCourse)",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(subjects) { s ->
+                items(filteredSubjects) { s ->
                     FilterChip(selected = subject == s, onClick = { subject = s }, label = { Text(s) })
                 }
             }
@@ -1594,15 +1684,23 @@ private fun AdminPublishBookForm(
     uploadPreset: String,
     subjects: List<String>,
     categories: List<String>,
+    courseSubjects: Map<String, List<String>> = emptyMap(),
     onPublish: (String, String, String, String, String, String, String, Boolean, String, String, String, String, Boolean, () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val courseOptions = remember(courseSubjects, categories) {
+        (courseSubjects.keys + categories).map { it.trim() }.filter { it.length >= 2 }.distinct()
+            .ifEmpty { listOf("Class 9-10") }
+    }
     var title by remember { mutableStateOf("") }
-    var subject by remember(subjects) { mutableStateOf(subjects.firstOrNull() ?: "Mathematics") }
-    var category by remember(categories) { mutableStateOf(categories.firstOrNull() ?: "Class 9-10") }
-    var classLevel by remember { mutableStateOf("Class 10") }
+    var category by remember(courseOptions) { mutableStateOf(courseOptions.first()) }
+    val filteredSubjects = remember(courseSubjects, category, subjects) {
+        CatalogHierarchy.subjectsForCourse(courseSubjects, category, subjects)
+    }
+    var subject by remember(filteredSubjects) { mutableStateOf(filteredSubjects.firstOrNull() ?: "Mathematics") }
+    var classLevel by remember(category) { mutableStateOf(category.take(30)) }
     var board by remember { mutableStateOf("CBSE") }
     var desc by remember { mutableStateOf("") }
     var chTitle by remember { mutableStateOf("") }
@@ -1765,16 +1863,27 @@ private fun AdminPublishBookForm(
             }
 
             OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Textbook Title") }, modifier = Modifier.fillMaxWidth())
-            Text("Subject", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Text("Course / Category", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(subjects) { s ->
-                    FilterChip(selected = subject == s, onClick = { subject = s }, label = { Text(s) })
+                items(courseOptions) { c ->
+                    FilterChip(
+                        selected = category == c,
+                        onClick = {
+                            category = c
+                            classLevel = c.take(30)
+                            val subs = CatalogHierarchy.subjectsForCourse(courseSubjects, c, subjects)
+                            if (subs.isNotEmpty() && subs.none { it.equals(subject, ignoreCase = true) }) {
+                                subject = subs.first()
+                            }
+                        },
+                        label = { Text(c) }
+                    )
                 }
             }
-            Text("Category", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Text("Subject (under $category)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(categories) { c ->
-                    FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) })
+                items(filteredSubjects) { s ->
+                    FilterChip(selected = subject == s, onClick = { subject = s }, label = { Text(s) })
                 }
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1824,6 +1933,8 @@ private fun AdminNotesQuizAlertSection(
     cloudName: String,
     uploadPreset: String,
     subjects: List<String>,
+    categories: List<String> = emptyList(),
+    courseSubjects: Map<String, List<String>> = emptyMap(),
     onPublishMaterial: (String, String, String, String, String, String, String, String, Int, Boolean, Boolean, String, Boolean, () -> Unit) -> Unit,
     onPublishAssessment: (String, String, String, String, Int, String, List<String>, Int, String, () -> Unit) -> Unit,
     onPublishAnnouncement: (String, String, String, String, () -> Unit) -> Unit
@@ -1831,6 +1942,9 @@ private fun AdminNotesQuizAlertSection(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var mode by remember { mutableIntStateOf(0) } // 0 = PDFs & Notes, 1 = Quiz/Exam, 2 = Alert
+    val allCourses = remember(courseSubjects, categories) {
+        listOf("All") + (courseSubjects.keys + categories).map { it.trim() }.filter { it.length >= 2 }.distinct()
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1841,9 +1955,14 @@ private fun AdminNotesQuizAlertSection(
 
         when (mode) {
             0 -> {
+                var selectedCourse by remember(allCourses) { mutableStateOf("All") }
+                val filteredSubjects = remember(courseSubjects, selectedCourse, subjects) {
+                    if (selectedCourse == "All") subjects
+                    else CatalogHierarchy.subjectsForCourse(courseSubjects, selectedCourse, subjects)
+                }
                 var title by remember { mutableStateOf("") }
                 var category by remember { mutableStateOf("Chapter Notes") }
-                var subject by remember(subjects) { mutableStateOf(subjects.firstOrNull() ?: "Science") }
+                var subject by remember(filteredSubjects) { mutableStateOf(filteredSubjects.firstOrNull() ?: "Science") }
                 var classLevel by remember { mutableStateOf("Class 10") }
                 var pdfUrl by remember { mutableStateOf("") }
                 var thumbnailUrl by remember { mutableStateOf("") }
@@ -1989,8 +2108,34 @@ private fun AdminNotesQuizAlertSection(
                                 FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) })
                             }
                         }
+                        if (allCourses.size > 1) {
+                            Text("Course", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(allCourses) { c ->
+                                    FilterChip(
+                                        selected = selectedCourse == c,
+                                        onClick = {
+                                            selectedCourse = c
+                                            if (c != "All") {
+                                                classLevel = c.take(30)
+                                                val subs = CatalogHierarchy.subjectsForCourse(courseSubjects, c, subjects)
+                                                if (subs.isNotEmpty() && subs.none { it.equals(subject, ignoreCase = true) }) {
+                                                    subject = subs.first()
+                                                }
+                                            }
+                                        },
+                                        label = { Text(c) }
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = if (selectedCourse == "All") "Subject" else "Subject (under $selectedCourse)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(subjects) { s ->
+                            items(filteredSubjects) { s ->
                                 FilterChip(selected = subject == s, onClick = { subject = s }, label = { Text(s) })
                             }
                         }
@@ -2182,8 +2327,13 @@ private fun AdminNotesQuizAlertSection(
             }
 
             1 -> {
+                var selectedQuizCourse by remember(allCourses) { mutableStateOf("All") }
+                val quizFilteredSubjects = remember(courseSubjects, selectedQuizCourse, subjects) {
+                    if (selectedQuizCourse == "All") subjects
+                    else CatalogHierarchy.subjectsForCourse(courseSubjects, selectedQuizCourse, subjects)
+                }
                 var title by remember { mutableStateOf("") }
-                var quizSubject by remember(subjects) { mutableStateOf(subjects.firstOrNull() ?: "Mathematics") }
+                var quizSubject by remember(quizFilteredSubjects) { mutableStateOf(quizFilteredSubjects.firstOrNull() ?: "Mathematics") }
                 var quizMode by remember { mutableStateOf("QUIZ") }
                 var prompt by remember { mutableStateOf("") }
                 var optA by remember { mutableStateOf("") }
@@ -2202,8 +2352,33 @@ private fun AdminNotesQuizAlertSection(
                             FilterChip(selected = quizMode == "QUIZ", onClick = { quizMode = "QUIZ" }, label = { Text("Daily Quiz") })
                             FilterChip(selected = quizMode == "EXAM", onClick = { quizMode = "EXAM" }, label = { Text("Online Exam") })
                         }
+                        if (allCourses.size > 1) {
+                            Text("Course", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(allCourses) { c ->
+                                    FilterChip(
+                                        selected = selectedQuizCourse == c,
+                                        onClick = {
+                                            selectedQuizCourse = c
+                                            if (c != "All") {
+                                                val subs = CatalogHierarchy.subjectsForCourse(courseSubjects, c, subjects)
+                                                if (subs.isNotEmpty() && subs.none { it.equals(quizSubject, ignoreCase = true) }) {
+                                                    quizSubject = subs.first()
+                                                }
+                                            }
+                                        },
+                                        label = { Text(c) }
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = if (selectedQuizCourse == "All") "Subject" else "Subject (under $selectedQuizCourse)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(subjects) { s ->
+                            items(quizFilteredSubjects) { s ->
                                 FilterChip(selected = quizSubject == s, onClick = { quizSubject = s }, label = { Text(s) })
                             }
                         }
@@ -2216,7 +2391,8 @@ private fun AdminNotesQuizAlertSection(
                         OutlinedTextField(value = explanation, onValueChange = { explanation = it }, label = { Text("Explanation") }, modifier = Modifier.fillMaxWidth())
                         Button(
                             onClick = {
-                                onPublishAssessment(title, quizSubject, "Class 10", quizMode, 15, prompt, listOf(optA, optB, optC, optD), 0, explanation) {
+                                val targetCourse = if (selectedQuizCourse == "All") "Class 10" else selectedQuizCourse.take(30)
+                                onPublishAssessment(title, quizSubject, targetCourse, quizMode, 15, prompt, listOf(optA, optB, optC, optD), 0, explanation) {
                                     title = ""; prompt = ""; optA = ""; optB = ""; optC = ""; optD = ""; explanation = ""
                                 }
                             },

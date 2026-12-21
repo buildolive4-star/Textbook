@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.Announcement
 import com.example.data.model.Assessment
 import com.example.data.model.CatalogConfig
+import com.example.data.model.CatalogHierarchy
 import com.example.data.model.Chapter
 import com.example.data.model.CoAdminAccount
 import com.example.data.model.CoAdminSession
@@ -103,12 +104,31 @@ class MainViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), CatalogConfig())
 
+    val courseSubjectsMap: StateFlow<Map<String, List<String>>> = catalogConfig
+        .map { cfg -> CatalogHierarchy.buildCourseSubjectsMap(cfg) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            CatalogHierarchy.buildCourseSubjectsMap(CatalogConfig())
+        )
+
+    val unassignedSubjects: StateFlow<List<String>> = catalogConfig
+        .map { cfg -> CatalogHierarchy.unassignedSubjects(cfg) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
     val activeSubjects: StateFlow<List<String>> = catalogConfig
-        .map { cfg -> cfg.subjects.ifEmpty { CurriculumCatalog.allSubjects } }
+        .map { cfg ->
+            val fromCourses = CatalogHierarchy.buildCourseSubjectsMap(cfg).values.flatten()
+            (fromCourses + cfg.subjects).map { it.trim() }.filter { it.length >= 2 }.distinct()
+                .ifEmpty { CurriculumCatalog.allSubjects }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), CurriculumCatalog.allSubjects)
 
     val activeCategories: StateFlow<List<String>> = catalogConfig
-        .map { cfg -> cfg.categories.ifEmpty { CurriculumCatalog.categories.filterNot { it == "All" } } }
+        .map { cfg ->
+            val fromMap = CatalogHierarchy.buildCourseSubjectsMap(cfg).keys.toList()
+            fromMap.ifEmpty { CurriculumCatalog.categories.filterNot { it == "All" } }
+        }
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
@@ -537,6 +557,22 @@ class MainViewModel(
             } else {
                 _statusBanner.value = res.exceptionOrNull()?.localizedMessage
                     ?: "Requires Teacher or Admin permission to publish."
+            }
+        }
+    }
+
+    fun saveCourseCatalog(
+        courseSubjects: Map<String, List<String>>,
+        extraSubjects: List<String> = emptyList(),
+        onComplete: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val res = repository.saveCourseCatalog(courseSubjects, extraSubjects)
+            if (res.isSuccess) {
+                _statusBanner.value = "Courses & subjects updated across the entire app!"
+                onComplete()
+            } else {
+                _statusBanner.value = res.exceptionOrNull()?.localizedMessage ?: "Could not update courses & subjects"
             }
         }
     }

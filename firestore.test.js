@@ -961,5 +961,59 @@ test("Student login telemetry and adminAlerts: students log own access, cannot r
   await assertSucceeds(gmsiAdminDb.collection("adminAlerts").doc("alt_1").update({ readByAdmin: true }));
 });
 
+test("CatalogConfig supports Course -> Subjects hierarchy for Admin and read-only for Students", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const studentDb = testEnv.authenticatedContext(STUDENT_A).firestore();
+  const now = pastDate(2000);
+
+  await assertSucceeds(
+    adminDb.collection("catalogConfig").doc("main").set({
+      categories: ["US CMA part 1"],
+      subjects: [
+        "Financial Reporting",
+        "Cost accounting",
+        "Management Acctg",
+        "Internal Control",
+        "Governance",
+        "Risk Assessment",
+        "Budgetory control",
+        "Variance Analysis",
+        "Performance measurement",
+      ],
+      courseSubjects: {
+        "US CMA part 1": [
+          "Financial Reporting",
+          "Cost accounting",
+          "Management Acctg",
+          "Internal Control",
+          "Governance",
+          "Risk Assessment",
+          "Budgetory control",
+          "Variance Analysis",
+          "Performance measurement",
+        ],
+      },
+      hiddenItemIds: [],
+      updatedBy: ADMIN_UID,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(studentDb.collection("catalogConfig").doc("main").get());
+  await assertFails(
+    studentDb.collection("catalogConfig").doc("main").set({
+      categories: ["Hacked"],
+      subjects: ["None"],
+      courseSubjects: { Hacked: ["None"] },
+      hiddenItemIds: [],
+      updatedBy: STUDENT_A,
+      updatedAt: now,
+    })
+  );
+});
+
 
 
