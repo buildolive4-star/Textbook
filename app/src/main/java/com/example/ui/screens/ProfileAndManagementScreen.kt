@@ -287,8 +287,18 @@ fun ProfileAndManagementScreen(
                             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                             ProfileRowItem(
                                 icon = Icons.Filled.School,
-                                title = strings.academicPreferences,
-                                subtitle = "${profile?.board ?: "CBSE"} • ${profile?.classLevel ?: "Class 10"} • ${profile?.medium ?: "English"}",
+                                title = "My Details & Course",
+                                subtitle = buildString {
+                                    if (!profile?.phoneNumber.isNullOrBlank()) {
+                                        append(profile?.phoneNumber)
+                                        append(" • ")
+                                    }
+                                    if (!profile?.city.isNullOrBlank()) {
+                                        append(profile?.city)
+                                        append(" • ")
+                                    }
+                                    append("${profile?.classLevel ?: "Class 10"} • ${profile?.board ?: "CBSE"}")
+                                },
                                 accent = NavyPrimary,
                                 onClick = onEditPreferences
                             )

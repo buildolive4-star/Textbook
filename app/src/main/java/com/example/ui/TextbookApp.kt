@@ -527,22 +527,41 @@ private fun AuthenticatedTextbookShell(
         return
     }
 
-    val needsOnboarding = !onboardingDismissedInSession &&
-        ((profile != null && !profile.onboardingDone) || openRegistrationOnEntry)
+    val hasCompleteStudentInfo = profile != null &&
+        profile.onboardingDone &&
+        profile.displayName.trim().length >= 2 &&
+        profile.phoneNumber.filter { it.isDigit() }.length >= 10 &&
+        profile.address.trim().length >= 5 &&
+        profile.city.trim().length >= 2
+
+    val requiresMandatoryRegistration = !hasAdminAccess &&
+        (profileState is UiState.Success) &&
+        !hasCompleteStudentInfo
+
+    val needsOnboarding = requiresMandatoryRegistration || (!onboardingDismissedInSession && openRegistrationOnEntry)
 
     if (needsOnboarding) {
         OnboardingScreen(
             existingProfile = profile,
-            isEditingFromProfile = openRegistrationOnEntry && (profile?.onboardingDone == true),
+            googleEmail = email,
+            isEditingFromProfile = openRegistrationOnEntry && hasCompleteStudentInfo,
+            isMandatoryRegistration = requiresMandatoryRegistration,
+            courseOptions = activeCategories,
+            subjectOptions = activeSubjects,
             isSaving = isSavingOnboarding,
             errorMessage = onboardingError,
             onOpenLanguagePicker = onOpenLanguagePicker,
-            onSkipOnboarding = {
-                onboardingError = null
-                onboardingDismissedInSession = true
-                onRegistrationConsumed()
-            },
-            onSave = { name, board, cls, med, session, subjects ->
+            onSkipOnboarding = if (!requiresMandatoryRegistration) {
+                {
+                    onboardingError = null
+                    onboardingDismissedInSession = true
+                    onRegistrationConsumed()
+                }
+            } else null,
+            onSignOut = if (requiresMandatoryRegistration) {
+                { signOutUser(credentialManager, scope) }
+            } else null,
+            onSave = { name, board, cls, med, session, subjects, phone, address, city, state, pincode, guardianPhone, dob ->
                 onboardingError = null
                 isSavingOnboarding = true
                 mainViewModel.saveAcademicPreferences(
@@ -552,6 +571,13 @@ private fun AuthenticatedTextbookShell(
                     medium = med,
                     academicSession = session,
                     subjects = subjects,
+                    phoneNumber = phone,
+                    address = address,
+                    city = city,
+                    state = state,
+                    pincode = pincode,
+                    guardianPhone = guardianPhone,
+                    dateOfBirth = dob,
                     onError = { err ->
                         isSavingOnboarding = false
                         onboardingError = err
@@ -560,6 +586,14 @@ private fun AuthenticatedTextbookShell(
                         isSavingOnboarding = false
                         onboardingDismissedInSession = true
                         onRegistrationConsumed()
+                        if (!hasAdminAccess) {
+                            coachingViewModel.logStudentActivityEvent(
+                                studentName = name,
+                                studentEmail = profile?.email ?: email.orEmpty(),
+                                eventType = "NEW_STUDENT",
+                                summary = "$name completed registration ($phone • $city) — $cls, $board"
+                            )
+                        }
                     }
                 )
             }
@@ -1165,14 +1199,45 @@ private fun AuthenticatedTextbookShell(
                     }
 
                     composable(Routes.EDIT_PREFERENCES) {
+                        var isSavingEdit by remember { mutableStateOf(false) }
+                        var editError by remember { mutableStateOf<String?>(null) }
                         OnboardingScreen(
                             existingProfile = profile,
+                            googleEmail = email,
                             isEditingFromProfile = true,
+                            isMandatoryRegistration = false,
+                            courseOptions = activeCategories,
+                            subjectOptions = activeSubjects,
+                            isSaving = isSavingEdit,
+                            errorMessage = editError,
                             onOpenLanguagePicker = onOpenLanguagePicker,
-                            onSave = { name, board, cls, med, session, subjects ->
-                                mainViewModel.saveAcademicPreferences(name, board, cls, med, session, subjects) {
-                                    navController.popBackStack()
-                                }
+                            onBack = { navController.popBackStack() },
+                            onSave = { name, board, cls, med, session, subjects, phone, address, city, state, pincode, guardianPhone, dob ->
+                                editError = null
+                                isSavingEdit = true
+                                mainViewModel.saveAcademicPreferences(
+                                    displayName = name,
+                                    board = board,
+                                    classLevel = cls,
+                                    medium = med,
+                                    academicSession = session,
+                                    subjects = subjects,
+                                    phoneNumber = phone,
+                                    address = address,
+                                    city = city,
+                                    state = state,
+                                    pincode = pincode,
+                                    guardianPhone = guardianPhone,
+                                    dateOfBirth = dob,
+                                    onError = { err ->
+                                        isSavingEdit = false
+                                        editError = err
+                                    },
+                                    onSaved = {
+                                        isSavingEdit = false
+                                        navController.popBackStack()
+                                    }
+                                )
                             }
                         )
                     }

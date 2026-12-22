@@ -1,11 +1,16 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,21 +26,30 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Publish
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -89,6 +103,48 @@ import java.util.Locale
 // 1. ADMIN STUDENTS DIRECTORY & REAL-TIME INTIMATION ALERTS
 // =========================================================================================
 
+private fun UserProfile.hasCompleteRegistration(): Boolean {
+    return displayName.trim().length >= 2 &&
+        phoneNumber.filter { it.isDigit() }.length >= 10 &&
+        address.trim().length >= 5 &&
+        city.trim().length >= 2
+}
+
+private fun formatFullAddress(student: UserProfile): String {
+    return listOf(
+        student.address.trim(),
+        student.city.trim(),
+        student.state.trim(),
+        student.pincode.trim().takeIf { it.isNotBlank() }?.let { "PIN $it" }.orEmpty()
+    ).filter { it.isNotBlank() }.joinToString(", ")
+}
+
+private fun buildWhatsAppUrl(phoneRaw: String, studentName: String): String? {
+    val digits = phoneRaw.filter { it.isDigit() }
+    if (digits.length < 10) return null
+    val normalized = when {
+        digits.length == 10 -> "91$digits"
+        else -> digits
+    }
+    val msg = Uri.encode("Hello $studentName, greeting from Gmsisuccess / Finzo Coaching!")
+    return "https://wa.me/$normalized?text=$msg"
+}
+
+private fun buildStudentClipboardSummary(student: UserProfile): String = buildString {
+    appendLine("Name: ${student.displayName}")
+    appendLine("Email: ${student.email.orEmpty().ifBlank { "N/A" }}")
+    appendLine("Mobile: ${student.phoneNumber.ifBlank { "Not provided" }}")
+    if (student.guardianPhone.isNotBlank()) appendLine("Guardian / Alt No.: ${student.guardianPhone}")
+    if (student.dateOfBirth.isNotBlank()) appendLine("DOB: ${student.dateOfBirth}")
+    appendLine("Address: ${formatFullAddress(student).ifBlank { "Not provided" }}")
+    appendLine("Course / Class: ${student.classLevel}")
+    appendLine("Board / Track: ${student.board}")
+    appendLine("Medium: ${student.medium}")
+    appendLine("Session: ${student.academicSession}")
+    if (student.subjects.isNotEmpty()) appendLine("Subjects: ${student.subjects.joinToString(", ")}")
+    appendLine("Plan: ${student.planTier}")
+}
+
 @Composable
 fun AdminStudentsAndAlertsSection(
     students: List<UserProfile>,
@@ -99,6 +155,7 @@ fun AdminStudentsAndAlertsSection(
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("All") }
+    var selectedStudentForDetail by remember { mutableStateOf<UserProfile?>(null) }
 
     val nowMs = remember(students, alerts) { System.currentTimeMillis() }
     val dayMs = 24L * 60L * 60L * 1000L
@@ -108,19 +165,28 @@ fun AdminStudentsAndAlertsSection(
             ts != null && (nowMs - ts.toDate().time) <= dayMs
         }
     }
-    val proCount = remember(students) { students.count { it.planTier != "FREE" } }
+    val completeInfoCount = remember(students) { students.count { it.hasCompleteRegistration() } }
     val unreadAlerts = remember(alerts) { alerts.count { !it.readByAdmin } }
 
     val filteredStudents = remember(students, searchQuery, selectedFilter, nowMs) {
         students.filter { s ->
-            val matchesQuery = searchQuery.isBlank() ||
-                s.displayName.contains(searchQuery, ignoreCase = true) ||
-                s.email.orEmpty().contains(searchQuery, ignoreCase = true) ||
-                s.classLevel.contains(searchQuery, ignoreCase = true) ||
-                s.board.contains(searchQuery, ignoreCase = true)
+            val q = searchQuery.trim()
+            val matchesQuery = q.isBlank() ||
+                s.displayName.contains(q, ignoreCase = true) ||
+                s.phoneNumber.contains(q, ignoreCase = true) ||
+                s.guardianPhone.contains(q, ignoreCase = true) ||
+                s.email.orEmpty().contains(q, ignoreCase = true) ||
+                s.address.contains(q, ignoreCase = true) ||
+                s.city.contains(q, ignoreCase = true) ||
+                s.state.contains(q, ignoreCase = true) ||
+                s.pincode.contains(q, ignoreCase = true) ||
+                s.classLevel.contains(q, ignoreCase = true) ||
+                s.board.contains(q, ignoreCase = true)
             val ts = s.lastActiveAt ?: s.updatedAt ?: s.createdAt
             val isToday = ts != null && (nowMs - ts.toDate().time) <= dayMs
             val matchesFilter = when (selectedFilter) {
+                "Complete Info" -> s.hasCompleteRegistration()
+                "Pending Info" -> !s.hasCompleteRegistration()
                 "Active Today" -> isToday
                 "Pro" -> s.planTier != "FREE"
                 "New" -> s.createdAt != null && (nowMs - s.createdAt.toDate().time) <= (7L * dayMs)
@@ -134,12 +200,12 @@ fun AdminStudentsAndAlertsSection(
         // Executive Student Metrics Row
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            StudentKpiBox("Total Students", "${students.size}", NavyPrimary, Modifier.weight(1f))
-            StudentKpiBox("Active Today", "$activeTodayCount", EmeraldSecondary, Modifier.weight(1f))
-            StudentKpiBox("New Alerts", "$unreadAlerts", AmberAccent, Modifier.weight(1f))
-            StudentKpiBox("Pro Plans", "$proCount", Color(0xFF7C3AED), Modifier.weight(1f))
+            StudentKpiBox("Total", "${students.size}", NavyPrimary, Modifier.weight(1f))
+            StudentKpiBox("Full Info", "$completeInfoCount", EmeraldSecondary, Modifier.weight(1f))
+            StudentKpiBox("Active Today", "$activeTodayCount", Color(0xFF7C3AED), Modifier.weight(1f))
+            StudentKpiBox("Alerts", "$unreadAlerts", AmberAccent, Modifier.weight(1f))
         }
 
         // Live Intimation / Activity Feed Card
@@ -154,12 +220,16 @@ fun AdminStudentsAndAlertsSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(Icons.Filled.NotificationsActive, contentDescription = null, tint = AmberAccent)
                         Column {
                             Text("Live Student Intimation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(
-                                "Instant log when any student signs up, logs in, submits a test or asks support",
+                                "Instant log on signup, login, registration, mock test or support",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -176,7 +246,7 @@ fun AdminStudentsAndAlertsSection(
 
                 if (alerts.isEmpty()) {
                     Text(
-                        text = "No student activity alerts yet. As soon as any student installs and signs in, their real-time intimation will appear right here.",
+                        text = "No student activity alerts yet. As soon as any student signs in and submits details, it will appear right here.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -190,7 +260,7 @@ fun AdminStudentsAndAlertsSection(
                             else -> AmberAccent
                         }
                         val badgeLabel = when (alert.eventType) {
-                            "NEW_STUDENT" -> "NEW JOIN"
+                            "NEW_STUDENT" -> "REGISTERED"
                             "EXAM_SUBMITTED" -> "MOCK TEST"
                             "SUPPORT_QUERY" -> "SUPPORT"
                             "PLAN_UPGRADE" -> "PRO PLAN"
@@ -257,7 +327,7 @@ fun AdminStudentsAndAlertsSection(
                     Column {
                         Text("Registered Students (${filteredStudents.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
-                            "Full student records synced live from Firebase",
+                            "Name, mobile number, full address & course info — tap any card for full record",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -267,15 +337,22 @@ fun AdminStudentsAndAlertsSection(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search student by name, email or course...") },
+                    placeholder = { Text("Search name, mobile, city, address, email...") },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    } else null,
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("admin_student_search")
                 )
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("All", "Active Today", "New", "Pro")) { filter ->
+                    items(listOf("All", "Complete Info", "Pending Info", "Active Today", "New", "Pro")) { filter ->
                         FilterChip(
                             selected = selectedFilter == filter,
                             onClick = { selectedFilter = filter },
@@ -292,13 +369,23 @@ fun AdminStudentsAndAlertsSection(
                     )
                 } else {
                     filteredStudents.forEach { student ->
+                        val hasFullInfo = student.hasCompleteRegistration()
+                        val fullAddressText = formatFullAddress(student)
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)),
-                            modifier = Modifier.fillMaxWidth()
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (hasFullInfo) EmeraldSecondary.copy(alpha = 0.45f)
+                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedStudentForDetail = student }
+                                .testTag("admin_student_card_${student.userId}")
                         ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                // Top Identity Row
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -311,14 +398,14 @@ fun AdminStudentsAndAlertsSection(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(40.dp)
+                                                .size(42.dp)
                                                 .clip(CircleShape)
                                                 .background(FinzoYellow),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
                                                 text = student.displayName.take(1).uppercase().ifBlank { "S" },
-                                                style = MaterialTheme.typography.titleSmall,
+                                                style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = FinzoCharcoal
                                             )
@@ -327,7 +414,7 @@ fun AdminStudentsAndAlertsSection(
                                             Text(
                                                 text = student.displayName,
                                                 style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
+                                                fontWeight = FontWeight.ExtraBold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -340,76 +427,154 @@ fun AdminStudentsAndAlertsSection(
                                             )
                                         }
                                     }
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = if (student.planTier != "FREE") EmeraldSecondary else FinzoCharcoal
+                                    Column(
+                                        horizontalAlignment = Alignment.End,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Text(
-                                            text = student.planTier,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (student.planTier != "FREE") Color.White else FinzoYellow,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (student.planTier != "FREE") EmeraldSecondary else FinzoCharcoal
+                                        ) {
+                                            Text(
+                                                text = student.planTier,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (student.planTier != "FREE") Color.White else FinzoYellow,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (hasFullInfo) EmeraldSecondary.copy(alpha = 0.16f) else AmberAccent.copy(alpha = 0.18f)
+                                        ) {
+                                            Text(
+                                                text = if (hasFullInfo) "FULL INFO" else "PENDING",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (hasFullInfo) EmeraldSecondary else AmberAccent,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
                                 }
 
+                                // Contact Number & Full Address Highlights
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Phone,
+                                                contentDescription = null,
+                                                tint = if (student.phoneNumber.isNotBlank()) EmeraldSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = buildString {
+                                                    append(student.phoneNumber.ifBlank { "Mobile number not submitted yet" })
+                                                    if (student.guardianPhone.isNotBlank()) {
+                                                        append("  •  Alt: ${student.guardianPhone}")
+                                                    }
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = if (student.phoneNumber.isNotBlank()) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (student.phoneNumber.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.LocationOn,
+                                                contentDescription = null,
+                                                tint = if (fullAddressText.isNotBlank()) NavyPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp).padding(top = 1.dp)
+                                            )
+                                            Text(
+                                                text = fullAddressText.ifBlank { "Address not submitted yet" },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                color = if (fullAddressText.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Course & Activity Info
                                 Text(
-                                    text = "${student.board} • ${student.classLevel} • ${student.medium}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium
+                                    text = "${student.classLevel} • ${student.board} • ${student.medium} (${student.academicSession})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = NavyPrimary
+                                )
+                                Text(
+                                    text = "Last Active: ${formatRelativeTime(student.lastActiveAt ?: student.updatedAt)} • Joined: ${formatExactDate(student.createdAt)} • Visits: ${student.loginCount.coerceAtLeast(1)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
 
+                                // Action Buttons Row (all >= 48.dp touch target)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = "Visits: ${student.loginCount.coerceAtLeast(1)} • Study: ${student.studyMinutesTotal}m • Streak: ${student.streakDays}d",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column {
-                                        Text(
-                                            text = "Last Active: ${formatRelativeTime(student.lastActiveAt ?: student.updatedAt)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = EmeraldSecondary,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = "Joined: ${formatExactDate(student.createdAt)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    if (!student.email.isNullOrBlank()) {
+                                    if (student.phoneNumber.filter { it.isDigit() }.length >= 10) {
                                         OutlinedButton(
                                             onClick = {
                                                 try {
-                                                    val emailIntent = Intent(
-                                                        Intent.ACTION_SENDTO,
-                                                        Uri.parse("mailto:${student.email}")
-                                                    ).apply {
-                                                        putExtra(Intent.EXTRA_SUBJECT, "Hello from Gmsisuccess / Finzo Coaching")
-                                                    }
-                                                    context.startActivity(emailIntent)
+                                                    val digits = student.phoneNumber.filter { it.isDigit() || it == '+' }
+                                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$digits")))
                                                 } catch (_: Exception) {
                                                 }
                                             },
-                                            shape = RoundedCornerShape(10.dp)
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.weight(1f).height(48.dp)
                                         ) {
-                                            Icon(Icons.Filled.Email, contentDescription = null, modifier = Modifier.size(15.dp))
+                                            Icon(Icons.Filled.Phone, contentDescription = "Call", modifier = Modifier.size(16.dp), tint = EmeraldSecondary)
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Email", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                            Text("Call", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
                                         }
+                                        val waUrl = buildWhatsAppUrl(student.phoneNumber, student.displayName)
+                                        if (waUrl != null) {
+                                            Button(
+                                                onClick = {
+                                                    try {
+                                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(waUrl)))
+                                                    } catch (_: Exception) {
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(10.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = Color(0xFF16A34A),
+                                                    contentColor = Color.White
+                                                ),
+                                                modifier = Modifier.weight(1.2f).height(48.dp)
+                                            ) {
+                                                Icon(Icons.Filled.Chat, contentDescription = "WhatsApp", modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("WhatsApp", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                            }
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = { selectedStudentForDetail = student },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f).height(48.dp)
+                                    ) {
+                                        Icon(Icons.Filled.Visibility, contentDescription = "Full Details", modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Details", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
                             }
@@ -418,6 +583,155 @@ fun AdminStudentsAndAlertsSection(
                 }
             }
         }
+    }
+
+    selectedStudentForDetail?.let { student ->
+        StudentDetailsDialog(
+            student = student,
+            context = context,
+            onDismiss = { selectedStudentForDetail = null }
+        )
+    }
+}
+
+@Composable
+private fun StudentDetailsDialog(
+    student: UserProfile,
+    context: Context,
+    onDismiss: () -> Unit
+) {
+    val fullAddress = formatFullAddress(student)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(FinzoYellow),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = student.displayName.take(1).uppercase().ifBlank { "S" },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = FinzoCharcoal
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(student.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        student.email.orEmpty().ifBlank { "Google Account" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StudentDetailFieldRow("Mobile Number", student.phoneNumber.ifBlank { "Not provided" })
+                StudentDetailFieldRow("Guardian / Alt No.", student.guardianPhone.ifBlank { "Not provided" })
+                StudentDetailFieldRow("Date of Birth", student.dateOfBirth.ifBlank { "Not provided" })
+                HorizontalDivider()
+                StudentDetailFieldRow("Full Address", fullAddress.ifBlank { "Not provided" })
+                if (student.city.isNotBlank()) StudentDetailFieldRow("City / Town", student.city)
+                if (student.state.isNotBlank()) StudentDetailFieldRow("State", student.state)
+                if (student.pincode.isNotBlank()) StudentDetailFieldRow("Pincode", student.pincode)
+                HorizontalDivider()
+                StudentDetailFieldRow("Course / Class", student.classLevel)
+                StudentDetailFieldRow("Board / Track", student.board)
+                StudentDetailFieldRow("Medium", student.medium)
+                StudentDetailFieldRow("Academic Session", student.academicSession)
+                if (student.subjects.isNotEmpty()) {
+                    StudentDetailFieldRow("Subjects", student.subjects.joinToString(", "))
+                }
+                HorizontalDivider()
+                StudentDetailFieldRow("Plan Tier", student.planTier)
+                StudentDetailFieldRow("Visits / Study / Streak", "${student.loginCount.coerceAtLeast(1)} visits • ${student.studyMinutesTotal}m • ${student.streakDays}d")
+                StudentDetailFieldRow("Joined On", formatExactDate(student.createdAt))
+                StudentDetailFieldRow("Last Active", formatRelativeTime(student.lastActiveAt ?: student.updatedAt))
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(
+                                ClipData.newPlainText("Student Info", buildStudentClipboardSummary(student))
+                            )
+                            Toast.makeText(context, "Student details copied!", Toast.LENGTH_SHORT).show()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Copy All", fontWeight = FontWeight.Bold)
+                    }
+                    if (!student.email.isNullOrBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    val emailIntent = Intent(
+                                        Intent.ACTION_SENDTO,
+                                        Uri.parse("mailto:${student.email}")
+                                    ).apply {
+                                        putExtra(Intent.EXTRA_SUBJECT, "Hello from Gmsisuccess / Finzo Coaching")
+                                    }
+                                    context.startActivity(emailIntent)
+                                } catch (_: Exception) {
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f).height(48.dp)
+                        ) {
+                            Icon(Icons.Filled.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Email", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = FinzoYellow, contentColor = FinzoCharcoal)
+            ) {
+                Text("Close", fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
+@Composable
+private fun StudentDetailFieldRow(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 

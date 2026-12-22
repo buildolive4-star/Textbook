@@ -24,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -376,6 +377,14 @@ object AdminAiContentService {
             .put("required", JSONArray(listOf("title", "summary", "content", "suggestedTarget")))
     }
 
+    private fun isLikelyTransientMessage(message: String): Boolean {
+        val lower = message.lowercase()
+        return TRANSIENT_HTTP_REGEX.containsMatchIn(lower) ||
+            TRANSIENT_PHRASES.any { it in lower } ||
+            "temporarily busy" in lower ||
+            "high traffic" in lower
+    }
+
     private suspend fun generateJsonFromSource(
         primary: GenerativeModel,
         fallback: GenerativeModel,
@@ -383,7 +392,8 @@ object AdminAiContentService {
         maxOutputTokens: Int,
         source: LoadedAdminSource?,
         fallbackRawText: String,
-        instructionText: String
+        instructionText: String,
+        onStatus: ((String) -> Unit)? = null
     ): String {
         if (DirectGeminiApiClient.hasConfiguredApiKey()) {
             val extraText = when {
@@ -394,13 +404,33 @@ object AdminAiContentService {
                 else -> ""
             }
             val pdfBytes = if (source != null && source.isPdf) source.pdfBytes else null
-            return DirectGeminiApiClient.generateStructuredJson(
-                instructionText = instructionText,
-                extraText = extraText,
-                pdfBytes = pdfBytes,
-                responseSchema = responseSchemaJson,
-                maxOutputTokens = maxOutputTokens
-            )
+            return try {
+                DirectGeminiApiClient.generateStructuredJson(
+                    instructionText = instructionText,
+                    extraText = extraText,
+                    pdfBytes = pdfBytes,
+                    responseSchema = responseSchemaJson,
+                    maxOutputTokens = maxOutputTokens,
+                    onStatus = onStatus
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (directErr: Exception) {
+                if (isLikelyTransientMessage(directErr.message.orEmpty())) {
+                    Log.w(AI_ADMIN_TAG, "Direct Gemini hit transient spike; trying Firebase AI Logic backup pool", directErr)
+                    onStatus?.invoke("Switching to backup AI pool...")
+                    val promptContent = buildSourcePrompt(source, fallbackRawText, instructionText)
+                    try {
+                        val backupJson = runStreamingContentWithFailover(primary, fallback, promptContent)
+                        if (backupJson.isNotBlank()) return backupJson
+                    } catch (backupErr: CancellationException) {
+                        throw backupErr
+                    } catch (backupErr: Exception) {
+                        Log.w(AI_ADMIN_TAG, "Firebase AI Logic backup pool also unavailable", backupErr)
+                    }
+                }
+                throw directErr
+            }
         }
         val promptContent = buildSourcePrompt(source, fallbackRawText, instructionText)
         return runStreamingContentWithFailover(primary, fallback, promptContent)
@@ -578,7 +608,8 @@ object AdminAiContentService {
     /**
      * Generates or extracts the EXACT requested number of exam-grade MCQs (1 to 50)
      * from copy-pasted study content, notes, chapters, or raw questions.
-     * Automatically batches >10 MCQs into fast <=10-question chunks to avoid timeouts and 503 spikes.
+     * Uses compact 5-question batches with automatic adaptive retry and model cooldown failover
+     * so large 20–50 MCQ tests succeed reliably even during peak traffic.
      */
     suspend fun generateOrExtractMcqs(
         source: LoadedAdminSource?,
@@ -586,7 +617,9 @@ object AdminAiContentService {
         defaultTopic: String,
         requestedCount: Int = 10,
         customInstructions: String = "",
-        onProgress: (generatedSoFar: Int, target: Int) -> Unit = { _, _ -> }
+        existingQuestions: List<QuestionItem> = emptyList(),
+        onProgress: (generatedSoFar: Int, target: Int) -> Unit = { _, _ -> },
+        onStatus: (String) -> Unit = {}
     ): Result<List<QuestionItem>> = withContext(Dispatchers.Default) {
         val textContent = when {
             fallbackRawText.trim().length >= 10 -> fallbackRawText.trim()
@@ -600,20 +633,30 @@ object AdminAiContentService {
             )
         }
         val targetCount = requestedCount.coerceIn(1, 50)
-        val collected = mutableListOf<QuestionItem>()
-        val seenPrompts = HashSet<String>()
+        val collected = existingQuestions.toMutableList()
+        val seenPrompts = HashSet<String>().apply {
+            existingQuestions.forEach { q ->
+                val k = q.prompt.lowercase().replace(Regex("[^a-z0-9]"), "").take(80)
+                if (k.isNotEmpty()) add(k)
+            }
+        }
+        val newlyGeneratedAtLeastOne = existingQuestions.isNotEmpty()
+        var lastTransientError: Exception? = null
 
         try {
-            val maxBatches = ((targetCount + 9) / 10) + 1 // extra 1 top-up pass if needed
+            val maxBatches = ((targetCount - collected.size).coerceAtLeast(1) + 4) / 5 + 3
             var batchIndex = 0
+            var shrinkNextBatch = false
             while (collected.size < targetCount && batchIndex < maxBatches) {
                 currentCoroutineContext().ensureActive()
                 val remaining = targetCount - collected.size
-                val batchSize = remaining.coerceAtMost(10)
+                val defaultChunk = if (shrinkNextBatch) 3 else 5
+                val batchSize = remaining.coerceAtMost(defaultChunk)
+                shrinkNextBatch = false
                 batchIndex++
 
                 val alreadyCoveredSummary = if (collected.isNotEmpty()) {
-                    collected.takeLast(20).mapIndexed { i, q -> "${i + 1}. ${q.prompt.take(90)}" }.joinToString("\n")
+                    collected.takeLast(25).mapIndexed { i, q -> "${i + 1}. ${q.prompt.take(90)}" }.joinToString("\n")
                 } else {
                     ""
                 }
@@ -637,18 +680,35 @@ object AdminAiContentService {
                     }
                 }
 
-                val jsonStr = generateJsonFromSource(
-                    primary = primaryMcqModel,
-                    fallback = fallbackMcqModel,
-                    responseSchemaJson = mcqSchemaJson,
-                    maxOutputTokens = 6144,
-                    source = if (hasPdf) source else null,
-                    fallbackRawText = textContent,
-                    instructionText = instruction
-                )
+                onStatus("Generating batch $batchIndex (${collected.size}/$targetCount done)...")
+
+                val jsonStr = try {
+                    generateJsonFromSource(
+                        primary = primaryMcqModel,
+                        fallback = fallbackMcqModel,
+                        responseSchemaJson = mcqSchemaJson,
+                        maxOutputTokens = 4096,
+                        source = if (hasPdf) source else null,
+                        fallbackRawText = textContent,
+                        instructionText = instruction,
+                        onStatus = onStatus
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (batchErr: Exception) {
+                    if (isLikelyTransientMessage(batchErr.message.orEmpty()) && lastTransientError == null) {
+                        lastTransientError = batchErr
+                        onStatus("AI server busy — waiting 2s & retrying smaller batch...")
+                        delay(2_200L)
+                        shrinkNextBatch = true
+                        continue
+                    }
+                    throw batchErr
+                }
+
                 if (jsonStr.isBlank()) {
                     if (collected.isNotEmpty()) break
-                    return@withContext Result.failure(IllegalStateException("AI returned an empty response. Please try again."))
+                    return@withContext Result.failure(IllegalStateException("AI returned an empty response. Please tap Retry."))
                 }
 
                 val parsedBatch = parseMcqItemsFromJson(jsonStr, defaultTopic, limit = batchSize + 2)
@@ -663,24 +723,30 @@ object AdminAiContentService {
                 }
                 onProgress(collected.size, targetCount)
                 if (addedInBatch == 0) break
+                // Tiny pacing gap between batches prevents tripping per-minute rate limits on large 25–50 MCQ tests
+                if (collected.size < targetCount) {
+                    delay(450L)
+                }
             }
 
             if (collected.isEmpty()) {
-                return@withContext Result.failure(IllegalStateException("No valid MCQs could be generated. Please paste clearer study content and try again."))
+                return@withContext Result.failure(
+                    lastTransientError ?: IllegalStateException("No valid MCQs could be generated. Please paste clearer study content and try again.")
+                )
             }
             Result.success(collected.take(targetCount))
         } catch (e: TimeoutCancellationException) {
             Log.e(AI_ADMIN_TAG, "Text MCQ generation timed out", e)
-            if (collected.isNotEmpty()) {
+            if (collected.isNotEmpty() || newlyGeneratedAtLeastOne) {
                 Result.success(collected.take(targetCount))
             } else {
-                Result.failure(Exception("AI took too long to respond. Please check your internet and try again."))
+                Result.failure(Exception("AI took too long to respond. Please check your internet and tap Retry."))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(AI_ADMIN_TAG, "Text MCQ generation failed", e)
-            if (collected.size >= (targetCount / 2).coerceAtLeast(3)) {
+            if (collected.isNotEmpty()) {
                 Result.success(collected.take(targetCount))
             } else {
                 Result.failure(e)

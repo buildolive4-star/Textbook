@@ -374,6 +374,13 @@ class MainViewModel(
         medium: String,
         academicSession: String,
         subjects: List<String>,
+        phoneNumber: String = "",
+        address: String = "",
+        city: String = "",
+        state: String = "",
+        pincode: String = "",
+        guardianPhone: String = "",
+        dateOfBirth: String = "",
         onError: (String) -> Unit = {},
         onSaved: () -> Unit = {}
     ) {
@@ -385,13 +392,20 @@ class MainViewModel(
                 medium = medium,
                 academicSession = academicSession,
                 subjects = subjects,
-                onboardingDone = true
+                onboardingDone = true,
+                phoneNumber = phoneNumber,
+                address = address,
+                city = city,
+                state = state,
+                pincode = pincode,
+                guardianPhone = guardianPhone,
+                dateOfBirth = dateOfBirth
             )
             if (res.isSuccess) {
-                _statusBanner.value = "Academic preferences saved"
+                _statusBanner.value = "Student details saved successfully"
                 onSaved()
             } else {
-                val msg = res.exceptionOrNull()?.localizedMessage ?: "Could not save preferences"
+                val msg = res.exceptionOrNull()?.localizedMessage ?: "Could not save details"
                 _statusBanner.value = msg
                 onError(msg)
             }

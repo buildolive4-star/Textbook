@@ -21,11 +21,16 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 private const val DIRECT_GEMINI_TAG = "DirectGeminiApi"
 private const val GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 private const val DEFAULT_KEY_PLACEHOLDER = "GEMINI_API_KEY_DEFAULT_VALUE"
+private const val DISCOVERY_CACHE_MS = 15 * 60 * 1000L
+private const val COOLDOWN_NOT_FOUND_MS = 30 * 60 * 1000L
+private const val COOLDOWN_TRANSIENT_MS = 90 * 1000L
+private const val COOLDOWN_QUOTA_MS = 60 * 1000L
 
 private data class GeminiModelSpec(
     val modelName: String,
@@ -35,68 +40,89 @@ private data class GeminiModelSpec(
 )
 
 /**
- * Interactive chat chain across active Gemini serving pools:
- * fast high-capacity flash-lite models first, with unary fallbacks
+ * Interactive chat chain across distinct Gemini serving pools:
+ * fast high-capacity flash-lite & flash models first, with unary fallbacks
  * so both mobile carrier SSE proxies and temporary HTTP 503 spikes fail over seamlessly.
  */
 private val CHAT_MODEL_CHAIN = listOf(
     GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = true),
-    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = true),
-    GeminiModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = "LOW", useStreamingSse = false),
     GeminiModelSpec(modelName = "gemini-2.5-flash", thinkingLevel = null, useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-2.0-flash-lite", thinkingLevel = null, useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-2.0-flash", thinkingLevel = null, useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = "LOW", useStreamingSse = false),
+    GeminiModelSpec(modelName = "gemini-2.5-pro", thinkingLevel = null, useStreamingSse = false),
     GeminiModelSpec(modelName = "gemini-flash-lite-latest", thinkingLevel = null, useStreamingSse = false),
     GeminiModelSpec(modelName = "gemini-flash-latest", thinkingLevel = null, useStreamingSse = false)
 )
 
 /**
- * Structured JSON chain across active, independent Gemini serving pools.
- * Starts with ultra-fast high-capacity flash-lite models (no thinking overhead),
- * then GA flash pools, and includes plain JSON-mode fallbacks (without strict constrained schema)
- * to stay immune to HTTP 503 spikes during peak hours.
+ * Structured JSON chain across distinct, independent Gemini serving pools.
+ * Uses ultra-fast flash-lite & flash models first (no heavy thinking overhead),
+ * then pro/newer pools discovered dynamically via GET /v1beta/models.
  */
-private val STRUCTURED_MODEL_CHAIN = listOf(
+private val BASE_STRUCTURED_MODELS = listOf(
     GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = false, useResponseSchema = true),
-    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = false, useResponseSchema = true),
     GeminiModelSpec(modelName = "gemini-2.5-flash", thinkingLevel = null, useStreamingSse = false, useResponseSchema = true),
+    GeminiModelSpec(modelName = "gemini-2.0-flash", thinkingLevel = null, useStreamingSse = false, useResponseSchema = true),
+    GeminiModelSpec(modelName = "gemini-2.0-flash-lite", thinkingLevel = null, useStreamingSse = false, useResponseSchema = false),
+    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = false, useResponseSchema = true),
     GeminiModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = "LOW", useStreamingSse = false, useResponseSchema = true),
     GeminiModelSpec(modelName = "gemini-4-hydrogen", thinkingLevel = "LOW", useStreamingSse = false, useResponseSchema = true),
+    GeminiModelSpec(modelName = "gemini-2.5-pro", thinkingLevel = null, useStreamingSse = false, useResponseSchema = false),
     GeminiModelSpec(modelName = "gemini-flash-lite-latest", thinkingLevel = null, useStreamingSse = false, useResponseSchema = false),
     GeminiModelSpec(modelName = "gemini-flash-latest", thinkingLevel = null, useStreamingSse = false, useResponseSchema = false)
 )
 
-private val STRUCTURED_RECOVERY_CHAIN = listOf(
-    GeminiModelSpec(modelName = "gemini-2.5-flash-lite", thinkingLevel = null, useStreamingSse = false, useResponseSchema = false),
-    GeminiModelSpec(modelName = "gemini-3.5-flash-lite", thinkingLevel = "MINIMAL", useStreamingSse = false, useResponseSchema = false),
-    GeminiModelSpec(modelName = "gemini-3.8-flash", thinkingLevel = "LOW", useStreamingSse = false, useResponseSchema = false)
+private val EXCLUDED_MODEL_MARKERS = listOf(
+    "embedding", "imagen", "veo", "tts", "audio", "live", "aqa", "bison", "gecko",
+    "robotics", "computer-use", "deep-research", "learnlm", "nano"
 )
 
 /**
  * Direct Gemini Developer API client authenticated with `BuildConfig.GEMINI_API_KEY`
  * (via `x-goog-api-key` header, supporting both `AQ.` and `AIza` keys).
  *
- * Uses `Accept-Encoding: identity` + Okio `BufferedSource` for unbuffered real-time SSE,
- * tight per-attempt socket timeouts with cooperative `Call.cancel()`, and automatic multi-pool
- * failover with backoff so slow/roaming networks and HTTP 503 spikes succeed reliably.
+ * Includes:
+ * - Dynamic live model discovery (`GET /v1beta/models`) cached for 15 minutes
+ * - Per-model cooldown cache so 503/404 models are skipped automatically
+ * - Independent pool failover (strict schema -> plain JSON mode -> without thinkingConfig)
+ * - Exponential backoff recovery passes during transient high-demand spikes
  */
 object DirectGeminiApiClient {
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private val modelCooldownUntilMs = ConcurrentHashMap<String, Long>()
+
+    @Volatile
+    private var cachedDiscoveredModels: List<String> = emptyList()
+
+    @Volatile
+    private var lastDiscoveryTimeMs: Long = 0L
 
     private val chatHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .callTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(25, TimeUnit.SECONDS)
             .build()
     }
 
     private val structuredHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(60, TimeUnit.SECONDS)
-            .readTimeout(55, TimeUnit.SECONDS)
-            .callTimeout(75, TimeUnit.SECONDS)
+            .writeTimeout(45, TimeUnit.SECONDS)
+            .readTimeout(50, TimeUnit.SECONDS)
+            .callTimeout(65, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val discoveryHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS)
             .build()
     }
 
@@ -115,6 +141,161 @@ object DirectGeminiApiClient {
 
     fun hasConfiguredApiKey(): Boolean = resolvedApiKey().isNotEmpty()
 
+    private fun isCoolingDown(modelName: String): Boolean {
+        val until = modelCooldownUntilMs[modelName] ?: return false
+        return System.currentTimeMillis() < until
+    }
+
+    private fun markCooldown(modelName: String, code: Int) {
+        val duration = when (code) {
+            404 -> COOLDOWN_NOT_FOUND_MS
+            429 -> COOLDOWN_QUOTA_MS
+            500, 502, 503, 504 -> COOLDOWN_TRANSIENT_MS
+            else -> return
+        }
+        modelCooldownUntilMs[modelName] = System.currentTimeMillis() + duration
+    }
+
+    private fun clearCooldown(modelName: String) {
+        modelCooldownUntilMs.remove(modelName)
+    }
+
+    /**
+     * Discovers live `generateContent`-capable Gemini models available for this API key.
+     * Results are cached for 15 minutes and sorted so fast, high-capacity models come first.
+     */
+    private fun discoverAvailableModels(apiKey: String): List<String> {
+        val now = System.currentTimeMillis()
+        if (cachedDiscoveredModels.isNotEmpty() && (now - lastDiscoveryTimeMs) < DISCOVERY_CACHE_MS) {
+            return cachedDiscoveredModels
+        }
+        return try {
+            val request = Request.Builder()
+                .url("$GEMINI_API_BASE?pageSize=100")
+                .header("x-goog-api-key", apiKey)
+                .header("Accept-Encoding", "identity")
+                .get()
+                .build()
+
+            discoveryHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(DIRECT_GEMINI_TAG, "Model discovery HTTP ${response.code}")
+                    return cachedDiscoveredModels
+                }
+                val body = response.body?.string().orEmpty()
+                val root = JSONObject(body)
+                val modelsArr = root.optJSONArray("models") ?: return cachedDiscoveredModels
+                val usable = mutableListOf<String>()
+                for (i in 0 until modelsArr.length()) {
+                    val obj = modelsArr.optJSONObject(i) ?: continue
+                    val rawName = obj.optString("name", "").removePrefix("models/").trim()
+                    if (rawName.isBlank()) continue
+                    val lower = rawName.lowercase()
+                    if (!lower.startsWith("gemini-")) continue
+                    if (EXCLUDED_MODEL_MARKERS.any { it in lower }) continue
+                    val methods = obj.optJSONArray("supportedGenerationMethods") ?: continue
+                    var supportsGenerate = false
+                    for (j in 0 until methods.length()) {
+                        if (methods.optString(j) == "generateContent") {
+                            supportsGenerate = true
+                            break
+                        }
+                    }
+                    if (supportsGenerate) {
+                        usable.add(rawName)
+                    }
+                }
+                val sorted = usable.distinct().sortedBy { modelPriority(it) }
+                if (sorted.isNotEmpty()) {
+                    cachedDiscoveredModels = sorted
+                    lastDiscoveryTimeMs = now
+                    Log.d(DIRECT_GEMINI_TAG, "Discovered ${sorted.size} live Gemini models: ${sorted.take(8)}")
+                }
+                sorted
+            }
+        } catch (e: Exception) {
+            Log.w(DIRECT_GEMINI_TAG, "Model discovery failed; using built-in chain", e)
+            cachedDiscoveredModels
+        }
+    }
+
+    private fun modelPriority(name: String): Int {
+        val l = name.lowercase()
+        return when {
+            "flash-lite" in l && "preview" !in l && "exp" !in l -> 10
+            "2.5-flash" == l -> 20
+            "2.0-flash" == l -> 25
+            "flash" in l && "preview" !in l && "exp" !in l && "latest" !in l -> 30
+            "flash-lite" in l && "latest" !in l -> 35
+            "flash" in l && "latest" !in l -> 40
+            "pro" in l && "preview" !in l && "exp" !in l -> 50
+            "flash-lite-latest" == l -> 60
+            "flash-latest" == l -> 65
+            else -> 80
+        }
+    }
+
+    private fun buildEffectiveStructuredPlan(apiKey: String, forceDiscover: Boolean): List<GeminiModelSpec> {
+        val discovered = if (forceDiscover || cachedDiscoveredModels.isNotEmpty()) {
+            discoverAvailableModels(apiKey)
+        } else {
+            emptyList()
+        }
+
+        val combined = mutableListOf<GeminiModelSpec>()
+        val seenNames = HashSet<String>()
+
+        fun addSpec(spec: GeminiModelSpec) {
+            if (seenNames.add(spec.modelName)) {
+                combined.add(spec)
+            }
+        }
+
+        // First put healthy built-in specs
+        BASE_STRUCTURED_MODELS.forEach { addSpec(it) }
+
+        // Add any extra discovered models (using safe null thinkingLevel and plain JSON mode)
+        discovered.forEach { modelName ->
+            val thinking = when {
+                "gemini-4" in modelName -> "LOW"
+                "3.8" in modelName -> "LOW"
+                "3.5-flash-lite" in modelName -> "MINIMAL"
+                else -> null
+            }
+            addSpec(
+                GeminiModelSpec(
+                    modelName = modelName,
+                    thinkingLevel = thinking,
+                    useStreamingSse = false,
+                    useResponseSchema = false
+                )
+            )
+        }
+
+        // Always prioritize models NOT currently in cooldown; keep cooling ones as a last resort
+        val healthy = combined.filterNot { isCoolingDown(it.modelName) }
+        val cooling = combined.filter { isCoolingDown(it.modelName) }
+        return if (healthy.isNotEmpty()) healthy + cooling.take(2) else combined
+    }
+
+    private fun buildEffectiveChatPlan(apiKey: String): List<GeminiModelSpec> {
+        val discovered = if (cachedDiscoveredModels.isNotEmpty()) {
+            cachedDiscoveredModels
+        } else {
+            emptyList()
+        }
+        val combined = mutableListOf<GeminiModelSpec>()
+        val seen = HashSet<String>()
+        CHAT_MODEL_CHAIN.forEach { if (seen.add(it.modelName)) combined.add(it) }
+        discovered.forEach { name ->
+            if (seen.add(name)) {
+                combined.add(GeminiModelSpec(modelName = name, thinkingLevel = null, useStreamingSse = false))
+            }
+        }
+        val healthy = combined.filterNot { isCoolingDown(it.modelName) }
+        return if (healthy.isNotEmpty()) healthy else combined
+    }
+
     /**
      * Streams a text reply using unbuffered SSE (`Accept-Encoding: identity` + Okio `BufferedSource`)
      * with automatic failover to fast unary `:generateContent` if streaming stalls or fails.
@@ -128,9 +309,14 @@ object DirectGeminiApiClient {
             throw IllegalStateException("GEMINI_API_KEY is not configured.")
         }
 
+        var plan = buildEffectiveChatPlan(apiKey)
         var lastError: Exception? = null
-        for ((index, spec) in CHAT_MODEL_CHAIN.withIndex()) {
+        var didDiscover = cachedDiscoveredModels.isNotEmpty()
+        var index = 0
+
+        while (index < plan.size) {
             currentCoroutineContext().ensureActive()
+            val spec = plan[index]
             val accumulated = StringBuilder()
             var emittedAny = false
             var activeCall: Call? = null
@@ -171,17 +357,30 @@ object DirectGeminiApiClient {
                     if (!response.isSuccessful) {
                         val errBody = response.body?.string().orEmpty()
                         val apiErr = parseApiError(response.code, errBody)
-                        if (shouldFailover(response.code, errBody) && index < CHAT_MODEL_CHAIN.lastIndex) {
+                        markCooldown(spec.modelName, response.code)
+                        if (shouldFailover(response.code, errBody)) {
                             Log.w(DIRECT_GEMINI_TAG, "Chat model ${spec.modelName} HTTP ${response.code}; failing over")
                             lastError = apiErr
+                            if (!didDiscover && (response.code == 404 || response.code == 503)) {
+                                didDiscover = true
+                                val fresh = discoverAvailableModels(apiKey)
+                                if (fresh.isNotEmpty()) {
+                                    val existingNames = plan.map { it.modelName }.toSet()
+                                    val extras = fresh.filterNot { it in existingNames }.map {
+                                        GeminiModelSpec(it, null, false)
+                                    }
+                                    plan = plan + extras
+                                }
+                            }
                             if (response.code == 429 || response.code == 503) {
-                                retryDelayMs = 500L
+                                retryDelayMs = 600L
                             }
                             return@use
                         }
                         throw apiErr
                     }
 
+                    clearCooldown(spec.modelName)
                     val body = response.body
                         ?: throw IOException("Empty response body from Gemini API.")
 
@@ -217,7 +416,7 @@ object DirectGeminiApiClient {
                 if (emittedAny && accumulated.isNotBlank()) {
                     return@flow
                 }
-                if (retryDelayMs > 0L) {
+                if (retryDelayMs > 0L && index < plan.lastIndex) {
                     delay(retryDelayMs)
                 }
                 if (lastError == null) {
@@ -232,13 +431,14 @@ object DirectGeminiApiClient {
                 }
                 lastError = e
                 val retryable = e is IOException || isRetryableException(e)
-                if (!retryable || index == CHAT_MODEL_CHAIN.lastIndex) {
+                if (!retryable || index >= plan.lastIndex) {
                     throw e
                 }
                 Log.w(DIRECT_GEMINI_TAG, "Chat model ${spec.modelName} failed; trying next fallback", e)
             } finally {
                 cancelHandle.dispose()
             }
+            index++
         }
 
         throw lastError ?: IllegalStateException("AI request failed. Please try again.")
@@ -246,14 +446,16 @@ object DirectGeminiApiClient {
 
     /**
      * Generates structured JSON (supporting optional inline PDF bytes up to 18 MB)
-     * using `:generateContent` with automatic model failover and cooperative cancellation.
+     * using `:generateContent` with live model discovery, cooldown caching,
+     * multi-pool failover, and exponential backoff recovery passes.
      */
     suspend fun generateStructuredJson(
         instructionText: String,
         extraText: String = "",
         pdfBytes: ByteArray? = null,
         responseSchema: JSONObject,
-        maxOutputTokens: Int = 8192
+        maxOutputTokens: Int = 8192,
+        onStatus: ((String) -> Unit)? = null
     ): String = withContext(Dispatchers.IO) {
         val apiKey = resolvedApiKey()
         if (apiKey.isEmpty()) {
@@ -276,96 +478,151 @@ object DirectGeminiApiClient {
             }
         }
 
-        val attemptPlan = STRUCTURED_MODEL_CHAIN + STRUCTURED_RECOVERY_CHAIN
+        var plan = buildEffectiveStructuredPlan(apiKey, forceDiscover = false)
+        var didDiscover = cachedDiscoveredModels.isNotEmpty()
         var lastError: Exception? = null
-        var primaryHighDemandError: Exception? = null
         var sawHighDemandSpike = false
+        var sawAuthError = false
 
-        for ((index, spec) in attemptPlan.withIndex()) {
-            currentCoroutineContext().ensureActive()
-            if (index == STRUCTURED_MODEL_CHAIN.size) {
-                if (!sawHighDemandSpike) break
-                Log.w(DIRECT_GEMINI_TAG, "All pools hit transient spike; waiting 3s for recovery pass")
-                delay(3_000L)
+        // Up to 2 full passes: Pass 0 scans all healthy pools (plus dynamically discovered ones);
+        // Pass 1 waits briefly with backoff and retries the fastest discovered models in plain JSON mode.
+        for (pass in 0..1) {
+            if (pass == 1) {
+                if (!sawHighDemandSpike || sawAuthError) break
+                val backoffMs = 2_500L
+                Log.w(DIRECT_GEMINI_TAG, "Pass 0 hit high-demand spikes; retrying healthy pools after ${backoffMs}ms")
+                onStatus?.invoke("AI server is busy — switching to backup server...")
+                delay(backoffMs)
                 currentCoroutineContext().ensureActive()
+
+                val recoveryModels = (cachedDiscoveredModels + listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"))
+                    .distinct()
+                    .take(4)
+                plan = recoveryModels.map { name ->
+                    GeminiModelSpec(
+                        modelName = name,
+                        thinkingLevel = null,
+                        useStreamingSse = false,
+                        useResponseSchema = false
+                    )
+                }
             }
 
-            var activeCall: Call? = null
-            val cancelHandle = currentCoroutineContext().job.invokeOnCompletion {
-                activeCall?.cancel()
-            }
-            var retryDelayMs = 0L
-            try {
-                val payload = buildRequestPayload(
-                    systemInstruction = null,
-                    userText = combinedText,
-                    base64Pdf = encodedPdf,
-                    responseSchema = if (spec.useResponseSchema) responseSchema else null,
-                    forceJsonMimeType = true,
-                    maxOutputTokens = maxOutputTokens,
-                    thinkingLevel = spec.thinkingLevel
-                )
-                val url = "$GEMINI_API_BASE/${spec.modelName}:generateContent"
-                val request = Request.Builder()
-                    .url(url)
-                    .header("x-goog-api-key", apiKey)
-                    .header("Accept-Encoding", "identity")
-                    .post(payload.toString().toRequestBody(jsonMediaType))
-                    .build()
+            var index = 0
+            while (index < plan.size) {
+                currentCoroutineContext().ensureActive()
+                val spec = plan[index]
+                var activeCall: Call? = null
+                val cancelHandle = currentCoroutineContext().job.invokeOnCompletion {
+                    activeCall?.cancel()
+                }
+                var retryDelayMs = 0L
 
-                val call = structuredHttpClient.newCall(request)
-                activeCall = call
-
-                val responseText = call.execute().use { response ->
-                    val rawBody = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        val apiErr = parseApiError(response.code, rawBody)
-                        if (response.code == 429 || response.code == 503) {
-                            sawHighDemandSpike = true
-                            if (primaryHighDemandError == null) {
-                                primaryHighDemandError = apiErr
-                            }
-                            retryDelayMs = 800L
-                        }
-                        if (shouldFailover(response.code, rawBody) && index < attemptPlan.lastIndex) {
-                            Log.w(DIRECT_GEMINI_TAG, "Structured model ${spec.modelName} HTTP ${response.code}; failing over")
-                            if (response.code != 404 || lastError == null) {
-                                lastError = apiErr
-                            }
-                            return@use null
-                        }
-                        throw apiErr
+                try {
+                    if (pass == 0 && index >= 1) {
+                        onStatus?.invoke("Trying backup AI model (${index + 1}/${plan.size.coerceAtMost(8)})...")
                     }
-                    extractNonThoughtText(rawBody)
-                }
 
-                if (!responseText.isNullOrBlank()) {
-                    return@withContext cleanJsonPayload(responseText)
+                    val payload = buildRequestPayload(
+                        systemInstruction = null,
+                        userText = combinedText,
+                        base64Pdf = encodedPdf,
+                        responseSchema = if (spec.useResponseSchema) responseSchema else null,
+                        forceJsonMimeType = true,
+                        maxOutputTokens = maxOutputTokens,
+                        thinkingLevel = spec.thinkingLevel
+                    )
+                    val url = "$GEMINI_API_BASE/${spec.modelName}:generateContent"
+                    val request = Request.Builder()
+                        .url(url)
+                        .header("x-goog-api-key", apiKey)
+                        .header("Accept-Encoding", "identity")
+                        .post(payload.toString().toRequestBody(jsonMediaType))
+                        .build()
+
+                    val call = structuredHttpClient.newCall(request)
+                    activeCall = call
+
+                    val responseText = call.execute().use { response ->
+                        val rawBody = response.body?.string().orEmpty()
+                        if (!response.isSuccessful) {
+                            val apiErr = parseApiError(response.code, rawBody)
+                            if (response.code == 401 || response.code == 403) {
+                                sawAuthError = true
+                                throw apiErr
+                            }
+                            markCooldown(spec.modelName, response.code)
+                            if (response.code == 429 || response.code == 503 || response.code == 504) {
+                                sawHighDemandSpike = true
+                                retryDelayMs = if (response.code == 429) 1_100L else 600L
+                            }
+                            if (shouldFailover(response.code, rawBody)) {
+                                Log.w(DIRECT_GEMINI_TAG, "Structured model ${spec.modelName} HTTP ${response.code}; failing over")
+                                if (response.code != 404 || lastError == null) {
+                                    lastError = apiErr
+                                }
+                                // On the first 404 or 503, dynamically discover all live models on this key!
+                                if (!didDiscover && (response.code == 404 || response.code == 503 || response.code == 429)) {
+                                    didDiscover = true
+                                    val fresh = discoverAvailableModels(apiKey)
+                                    if (fresh.isNotEmpty()) {
+                                        val alreadyPlanned = plan.map { it.modelName }.toSet()
+                                        val extras = fresh.filterNot { it in alreadyPlanned }.map { name ->
+                                            GeminiModelSpec(
+                                                modelName = name,
+                                                thinkingLevel = null,
+                                                useStreamingSse = false,
+                                                useResponseSchema = false
+                                            )
+                                        }
+                                        if (extras.isNotEmpty()) {
+                                            plan = plan + extras
+                                        }
+                                    }
+                                }
+                                return@use null
+                            }
+                            throw apiErr
+                        }
+                        clearCooldown(spec.modelName)
+                        extractNonThoughtText(rawBody)
+                    }
+
+                    if (!responseText.isNullOrBlank()) {
+                        return@withContext cleanJsonPayload(responseText)
+                    }
+                    if (retryDelayMs > 0L && index < plan.lastIndex) {
+                        delay(retryDelayMs)
+                    }
+                    if (lastError == null) {
+                        lastError = IllegalStateException("AI returned an empty JSON response. Please try again.")
+                    }
+                } catch (e: CancellationException) {
+                    activeCall?.cancel()
+                    throw e
+                } catch (e: Exception) {
+                    if (sawAuthError) throw e
+                    if (lastError == null || "404" !in e.message.orEmpty()) {
+                        lastError = e
+                    }
+                    val retryable = e is IOException || isRetryableException(e)
+                    if (!retryable) {
+                        throw e
+                    }
+                    Log.w(DIRECT_GEMINI_TAG, "Structured call failed on ${spec.modelName}; failing over", e)
+                } finally {
+                    cancelHandle.dispose()
                 }
-                if (retryDelayMs > 0L && index < attemptPlan.lastIndex) {
-                    delay(retryDelayMs)
-                }
-                if (lastError == null) {
-                    lastError = IllegalStateException("AI returned an empty JSON response. Please try again.")
-                }
-            } catch (e: CancellationException) {
-                activeCall?.cancel()
-                throw e
-            } catch (e: Exception) {
-                if (lastError == null || "404" !in e.message.orEmpty()) {
-                    lastError = e
-                }
-                val retryable = e is IOException || isRetryableException(e)
-                if (!retryable || index == attemptPlan.lastIndex) {
-                    throw primaryHighDemandError ?: lastError ?: e
-                }
-                Log.w(DIRECT_GEMINI_TAG, "Structured call failed on ${spec.modelName}; failing over", e)
-            } finally {
-                cancelHandle.dispose()
+                index++
             }
         }
 
-        throw primaryHighDemandError ?: lastError ?: IllegalStateException("AI generation failed. Please try again.")
+        if (sawHighDemandSpike) {
+            throw IllegalStateException(
+                "Gemini servers are temporarily busy right now (high traffic). Please wait 15–30 seconds and tap Retry."
+            )
+        }
+        throw lastError ?: IllegalStateException("AI generation failed. Please try again.")
     }
 
     private fun buildRequestPayload(
@@ -475,7 +732,7 @@ object DirectGeminiApiClient {
         }
         if (code == 400) {
             val lower = body.lowercase()
-            if ("thinking" in lower || "model" in lower || "not found" in lower || "not supported" in lower) {
+            if ("thinking" in lower || "model" in lower || "not found" in lower || "not supported" in lower || "schema" in lower) {
                 return true
             }
         }
@@ -485,7 +742,8 @@ object DirectGeminiApiClient {
     private fun isRetryableException(e: Exception): Boolean {
         val msg = e.message.orEmpty().lowercase()
         return "429" in msg || "503" in msg || "504" in msg || "404" in msg ||
-            "overloaded" in msg || "unavailable" in msg || "timeout" in msg || "quota" in msg
+            "overloaded" in msg || "unavailable" in msg || "timeout" in msg ||
+            "quota" in msg || "high demand" in msg || "busy" in msg
     }
 
     private fun parseApiError(code: Int, body: String): Exception {
@@ -498,7 +756,10 @@ object DirectGeminiApiClient {
                 "Gemini API Key rejected (HTTP $code): ${serverMsg.ifBlank { "Check GEMINI_API_KEY secret." }}"
             )
             429 -> IllegalStateException(
-                "Gemini API rate limit / quota reached (HTTP 429). Please retry in a moment. $serverMsg".trim()
+                "Gemini API rate limit reached right now. Please wait 30 seconds and tap Retry."
+            )
+            503, 504 -> IllegalStateException(
+                "Gemini servers are temporarily busy right now (high traffic). Please wait a few seconds and tap Retry."
             )
             else -> IllegalStateException(
                 "Gemini API error (HTTP $code): ${serverMsg.ifBlank { "Request failed." }}"

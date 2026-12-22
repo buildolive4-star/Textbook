@@ -1015,5 +1015,56 @@ test("CatalogConfig supports Course -> Subjects hierarchy for Admin and read-onl
   );
 });
 
+test("Student registration contact and address fields persist for owner, visible to Admin, isolated from other students", async () => {
+  const studentDb = testEnv.authenticatedContext(STUDENT_A).firestore();
+  const otherDb = testEnv.authenticatedContext(STUDENT_B).firestore();
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+  const now = pastDate(2000);
 
+  await assertSucceeds(
+    studentDb.collection("users").doc(STUDENT_A).set({
+      userId: STUDENT_A,
+      displayName: "Priya Verma",
+      email: "priya@example.com",
+      phoneNumber: "9876543210",
+      address: "Flat 402, Shanti Residency, MG Road",
+      city: "Mumbai",
+      state: "Maharashtra",
+      pincode: "400104",
+      guardianPhone: "9820011223",
+      dateOfBirth: "14/08/2003",
+      board: "CIA / Professional",
+      classLevel: "US CMA part 1",
+      medium: "English",
+      academicSession: "2026-27",
+      subjects: ["Financial Reporting", "Cost accounting"],
+      onboardingDone: true,
+      planTier: "FREE",
+      studyMinutesTotal: 0,
+      streakDays: 1,
+      aiQueriesToday: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
 
+  // Oversized phone number rejected
+  await assertFails(
+    studentDb.collection("users").doc(STUDENT_A).update({
+      phoneNumber: "9".repeat(25),
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Admin can read complete student details
+  await assertSucceeds(adminDb.collection("users").doc(STUDENT_A).get());
+  await assertSucceeds(adminDb.collection("users").get());
+
+  // Other student cannot read private contact details
+  await assertFails(otherDb.collection("users").doc(STUDENT_A).get());
+});

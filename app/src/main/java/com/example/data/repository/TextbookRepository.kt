@@ -215,7 +215,14 @@ class TextbookRepository(
         medium: String,
         academicSession: String,
         subjects: List<String>,
-        onboardingDone: Boolean = true
+        onboardingDone: Boolean = true,
+        phoneNumber: String = "",
+        address: String = "",
+        city: String = "",
+        state: String = "",
+        pincode: String = "",
+        guardianPhone: String = "",
+        dateOfBirth: String = ""
     ): Result<Unit> {
         var path = "users/unknown"
         return try {
@@ -233,28 +240,51 @@ class TextbookRepository(
             )
             val safeMedium = medium.trim().takeIf { it in validMediums } ?: "English"
             val safeSession = academicSession.trim().let { if (it.length >= 4) it.take(20) else "2026-27" }
-            val safeSubjects = subjects.map { it.trim() }.filter { it.isNotEmpty() }.take(12)
+            val safeSubjects = subjects.map { it.trim() }.filter { it.isNotEmpty() }.take(20)
                 .ifEmpty { listOf("Mathematics", "Science", "English") }
+            val safePhone = phoneNumber.trim().take(20)
+            val safeAddress = address.trim().take(300)
+            val safeCity = city.trim().take(80)
+            val safeState = state.trim().take(80)
+            val safePincode = pincode.trim().take(12)
+            val safeGuardianPhone = guardianPhone.trim().take(20)
+            val safeDob = dateOfBirth.trim().take(20)
 
             val existing = docRef.get().await()
             if (existing.exists()) {
-                docRef.update(
-                    mapOf(
-                        "displayName" to safeName,
-                        "board" to safeBoard,
-                        "classLevel" to safeClass,
-                        "medium" to safeMedium,
-                        "academicSession" to safeSession,
-                        "subjects" to safeSubjects,
-                        "onboardingDone" to onboardingDone,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val updates = mutableMapOf<String, Any>(
+                    "displayName" to safeName,
+                    "board" to safeBoard,
+                    "classLevel" to safeClass,
+                    "medium" to safeMedium,
+                    "academicSession" to safeSession,
+                    "subjects" to safeSubjects,
+                    "onboardingDone" to onboardingDone,
+                    "phoneNumber" to safePhone,
+                    "address" to safeAddress,
+                    "city" to safeCity,
+                    "state" to safeState,
+                    "pincode" to safePincode,
+                    "guardianPhone" to safeGuardianPhone,
+                    "dateOfBirth" to safeDob,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (!user.email.isNullOrBlank()) {
+                    updates["email"] = user.email!!.take(120)
+                }
+                docRef.update(updates).await()
             } else {
                 val payload = mapOf(
                     "userId" to uid,
                     "displayName" to safeName,
                     "email" to user.email?.take(120),
+                    "phoneNumber" to safePhone,
+                    "address" to safeAddress,
+                    "city" to safeCity,
+                    "state" to safeState,
+                    "pincode" to safePincode,
+                    "guardianPhone" to safeGuardianPhone,
+                    "dateOfBirth" to safeDob,
                     "board" to safeBoard,
                     "classLevel" to safeClass,
                     "medium" to safeMedium,
@@ -265,6 +295,8 @@ class TextbookRepository(
                     "studyMinutesTotal" to 0L,
                     "streakDays" to 1L,
                     "aiQueriesToday" to 0L,
+                    "lastActiveAt" to FieldValue.serverTimestamp(),
+                    "loginCount" to 1L,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }
