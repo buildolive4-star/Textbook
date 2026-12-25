@@ -46,7 +46,7 @@ jobs:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            python3 -c 'import base64,json,os,sys; raw=os.environ["GOOGLE_SERVICES_JSON"].lstrip("\ufeff \t\r\n").rstrip(); data=json.loads(raw if raw.startswith("{") else base64.b64decode("".join(raw.split())).decode()); pkgs=[c.get("client_info",{}).get("android_client_info",{}).get("package_name") for c in data.get("client",[])]; assert "com.company.finzo" in pkgs, f"Missing com.company.finzo in {pkgs}"; open("app/google-services.json","w").write(json.dumps(data,indent=2)); print("Verified app/google-services.json for com.company.finzo")'
+            python3 -c 'import base64,json,os,sys; raw=os.environ["GOOGLE_SERVICES_JSON"].lstrip("\ufeff \t\r\n").rstrip(); data=json.loads(raw if raw.startswith("{") else base64.b64decode("".join(raw.split())).decode()); pkgs=[c.get("client_info",{}).get("android_client_info",{}).get("package_name") for c in data.get("client",[])]; assert "com.gmsisuccess.finzo" in pkgs, f"Missing com.gmsisuccess.finzo in {pkgs}"; open("app/google-services.json","w").write(json.dumps(data,indent=2)); print("Verified app/google-services.json for com.gmsisuccess.finzo")'
           elif [ -f app/google-services.json ]; then
             echo "Using existing app/google-services.json from repository."
           else
@@ -95,9 +95,12 @@ jobs:
           STORE_PASSWORD_SECRET: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD_SECRET: ${{ secrets.KEY_PASSWORD }}
         run: |
+          mkdir -p upload-cert-export
           if [ -n "$UPLOAD_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD_SECRET" ] && [ -n "$KEY_PASSWORD_SECRET" ]; then
             printf '%s' "$UPLOAD_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > my-upload-key.jks
             keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD_SECRET" > /dev/null
+            keytool -exportcert -rfc -keystore my-upload-key.jks -alias upload -storepass "$STORE_PASSWORD_SECRET" -file upload-cert-export/upload_certificate.pem
+            keytool -list -v -keystore my-upload-key.jks -storepass "$STORE_PASSWORD_SECRET" > upload-cert-export/SHA1_AND_SHA256.txt
             {
               echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks"
               echo "STORE_PASSWORD=$STORE_PASSWORD_SECRET"
@@ -119,7 +122,10 @@ jobs:
             mkdir -p keystore-backup
             cp my-upload-key.jks keystore-backup/my-upload-key.jks
             base64 -w 0 my-upload-key.jks > keystore-backup/UPLOAD_KEYSTORE_BASE64.txt
+            keytool -exportcert -rfc -keystore my-upload-key.jks -alias upload -storepass "$PASS" -file keystore-backup/upload_certificate.pem
+            cp keystore-backup/upload_certificate.pem upload-cert-export/upload_certificate.pem
             keytool -list -v -keystore my-upload-key.jks -storepass "$PASS" > keystore-backup/SHA1_AND_SHA256.txt
+            cp keystore-backup/SHA1_AND_SHA256.txt upload-cert-export/SHA1_AND_SHA256.txt
             {
               printf '%s\n' 'Save these 3 GitHub Secrets before publishing future app updates (v2, v3...):'
               printf '%s\n' '- UPLOAD_KEYSTORE_BASE64 = (paste entire contents of UPLOAD_KEYSTORE_BASE64.txt)'
@@ -149,6 +155,13 @@ jobs:
         with:
           name: Finzo-PlayStore-Release-AAB
           path: app/build/outputs/bundle/release/app-release.aab
+          retention-days: 90
+
+      - name: Upload Play Store Reset Certificate (PEM)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Finzo-Upload-Certificate-PEM
+          path: upload-cert-export/
           retention-days: 90
 
       - name: Upload Debug APK

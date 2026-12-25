@@ -483,7 +483,7 @@ fun LegalAndInfoDialog(
         ProfileInfoDialogType.PRIVACY_POLICY -> Triple(
             "Privacy Policy",
             """
-            Finzo App (com.company.finzo) respects your privacy and protects your academic data.
+            Finzo App (com.gmsisuccess.finzo) respects your privacy and protects your academic data.
             
             1. Data We Store: Your Google display name, email, student registration details (name, mobile number, address, city, course preferences), mock test scores, notes, and bookmarks are securely stored in Firebase Cloud Firestore with per-user access control.
             2. Minimal Permissions: Photo selection uses the zero-permission Android Photo Picker. Camera & Microphone are optional and used only if you join a live class.
