@@ -46,13 +46,7 @@ jobs:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            trimmed="$(printf '%s' "$GOOGLE_SERVICES_JSON" | sed 's/^[[:space:]]*//')"
-            if [ "${trimmed#\{}" != "$trimmed" ]; then
-              printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            else
-              printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '[:space:]' | base64 -d > app/google-services.json
-            fi
-            echo "Wrote app/google-services.json from GitHub Secret."
+            python3 -c 'import base64,json,os,sys; raw=os.environ["GOOGLE_SERVICES_JSON"].lstrip("\ufeff \t\r\n").rstrip(); data=json.loads(raw if raw.startswith("{") else base64.b64decode("".join(raw.split())).decode()); pkgs=[c.get("client_info",{}).get("android_client_info",{}).get("package_name") for c in data.get("client",[])]; assert "com.company.finzo" in pkgs, f"Missing com.company.finzo in {pkgs}"; open("app/google-services.json","w").write(json.dumps(data,indent=2)); print("Verified app/google-services.json for com.company.finzo")'
           elif [ -f app/google-services.json ]; then
             echo "Using existing app/google-services.json from repository."
           else
@@ -181,14 +175,37 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Check if GitHub Pages is enabled
+        id: pages_check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(curl -s -o /tmp/pages.json -w "%{http_code}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/pages" || echo "000")
+          if [ "$status" = "200" ] && grep -qE '"build_type":[[:space:]]*"workflow"' /tmp/pages.json; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GitHub Pages (GitHub Actions source) is not enabled yet (HTTP $status). Enable it in Repo Settings -> Pages -> Source: GitHub Actions (or Deploy from branch: main /docs) to publish your Privacy Policy URL."
+          fi
+
       - name: Checkout repository
+        if: steps.pages_check.outputs.enabled == 'true'
         uses: actions/checkout@v4
+
       - name: Setup Pages
+        if: steps.pages_check.outputs.enabled == 'true'
         uses: actions/configure-pages@v5
+
       - name: Upload docs site artifact
+        if: steps.pages_check.outputs.enabled == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: 'docs'
+
       - name: Deploy to GitHub Pages
+        if: steps.pages_check.outputs.enabled == 'true'
         id: deployment
         uses: actions/deploy-pages@v4
