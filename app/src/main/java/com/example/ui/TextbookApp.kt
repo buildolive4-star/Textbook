@@ -940,18 +940,18 @@ private fun AuthenticatedTextbookShell(
                                 onOpenNotifications = { showNotificationsSheet = true },
                                 onSelectPlan = { tier ->
                                     mainViewModel.selectSubscriptionPlan(tier)
-                                    val priceMap = mapOf(
-                                        "MONTHLY" to ("Finzo Pro Monthly" to 99),
-                                        "QUARTERLY" to ("Finzo Pro Quarterly" to 249),
-                                        "HALF_YEARLY" to ("Finzo Pro Half-Yearly" to 449),
-                                        "YEARLY" to ("Finzo Pro Yearly" to 799)
+                                    val planLabels = mapOf(
+                                        "MONTHLY" to "Finzo Study Pass (Monthly Preview)",
+                                        "QUARTERLY" to "Finzo Study Pass (Quarterly Preview)",
+                                        "HALF_YEARLY" to "Finzo Study Pass (Half-Yearly Preview)",
+                                        "YEARLY" to "Finzo Study Pass (Annual Preview)"
                                     )
-                                    priceMap[tier]?.let { (planLabel, inr) ->
+                                    planLabels[tier]?.let { planLabel ->
                                         coachingViewModel.recordOrderReceipt(
                                             planTier = tier,
                                             planName = planLabel,
-                                            amountInr = inr,
-                                            paymentMethod = "UPI / Card"
+                                            amountInr = 0,
+                                            paymentMethod = "Academic Preview"
                                         )
                                     }
                                 },

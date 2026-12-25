@@ -141,6 +141,10 @@ object CoachingCatalog {
     const val LINKEDIN_URL = "https://www.linkedin.com/"
     const val PINTEREST_URL = "https://www.pinterest.com/"
     const val X_TWITTER_URL = "https://x.com/"
+    const val APP_WEBSITE_URL = "https://buildolive4-star.github.io/Textbook/"
+    const val PRIVACY_POLICY_URL = "https://buildolive4-star.github.io/Textbook/privacy-policy.html"
+    const val TERMS_URL = "https://buildolive4-star.github.io/Textbook/terms.html"
+    const val ACCOUNT_DELETION_URL = "https://buildolive4-star.github.io/Textbook/delete-account.html"
 
     val blogCategories = listOf("All", "CIA", "CS", "CMA", "Exam Tips")
 

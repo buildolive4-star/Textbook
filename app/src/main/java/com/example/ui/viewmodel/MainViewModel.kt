@@ -416,7 +416,7 @@ class MainViewModel(
         viewModelScope.launch {
             val res = repository.updatePlanTier(tierId)
             _statusBanner.value = if (res.isSuccess) {
-                "Plan updated to $tierId (Prototype Mode)"
+                "Study plan updated to $tierId"
             } else {
                 res.exceptionOrNull()?.localizedMessage ?: "Failed to update plan"
             }

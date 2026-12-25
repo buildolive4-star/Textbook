@@ -92,6 +92,8 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import com.example.BuildConfig
+import com.example.data.model.CoachingCatalog
 import com.example.data.model.CurriculumCatalog
 import com.example.data.model.OrderReceipt
 import com.example.data.model.PersonalNote
@@ -471,8 +473,8 @@ fun ProfileAndManagementScreen(
                             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                             ProfileRowItem(
                                 icon = Icons.Filled.SystemUpdate,
-                                title = "Check for Updates",
-                                subtitle = "Finzo v2.0.0 • What's New",
+                                title = "App Version & Updates",
+                                subtitle = "Finzo v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                                 accent = Color(0xFF0284C7),
                                 onClick = { infoDialogType = ProfileInfoDialogType.UPDATE_CHECK }
                             )
@@ -480,7 +482,7 @@ fun ProfileAndManagementScreen(
                             ProfileRowItem(
                                 icon = Icons.Filled.Info,
                                 title = "About Finzo",
-                                subtitle = "Version 2.0.0 • Coaching & Exam Platform",
+                                subtitle = "v${BuildConfig.VERSION_NAME} • Coaching & Exam Platform",
                                 accent = FinzoCharcoal,
                                 onClick = { infoDialogType = ProfileInfoDialogType.ABOUT_US }
                             )
@@ -751,8 +753,8 @@ private fun SubscriptionPlansView(
                         Text(
                             text = when {
                                 isCurrent -> "Active Plan"
-                                plan.priceInr == 0 -> "Switch to Free (Ad-Supported)"
-                                else -> "Pay ₹${plan.priceInr} • Go Ad-Free"
+                                plan.priceInr == 0 -> "Switch to Free Plan"
+                                else -> "Enroll / Preview ${plan.name}"
                             },
                             fontWeight = FontWeight.Bold
                         )
@@ -762,57 +764,57 @@ private fun SubscriptionPlansView(
         }
     }
 
-    // Payment Gateway Checkout Dialog (UPI / Cards / NetBanking / Google Play Billing)
+    // Play-Policy Compliant Coaching Batch Enrollment & Study Preview Dialog
     checkoutPlan?.let { plan ->
-        val gateways = listOf(
-            Triple("UPI (GPay / PhonePe / Paytm)", "Instant UPI Checkout (Razorpay)", Icons.Filled.Payments),
-            Triple("Google Play Billing", "Recommended for Play Store App", Icons.Filled.Shop),
-            Triple("Debit / Credit Card", "Visa, MasterCard, RuPay", Icons.Filled.CreditCard),
-            Triple("NetBanking", "All Major Indian Banks", Icons.Filled.AccountBalance)
-        )
+        val context = LocalContext.current
         AlertDialog(
             onDismissRequest = { checkoutPlan = null },
             icon = {
-                Icon(Icons.Filled.Lock, contentDescription = null, tint = EmeraldSecondary)
+                Icon(Icons.Filled.WorkspacePremium, contentDescription = null, tint = EmeraldSecondary)
             },
             title = {
-                Text("Payment Gateway • ₹${plan.priceInr}", fontWeight = FontWeight.Bold)
+                Text("${plan.name} • Coaching Access", fontWeight = FontWeight.Bold)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "${plan.name} (${plan.durationLabel}) — Unlocks 100% Ad-Free app experience immediately.",
+                        text = "Contact Gmsisuccess Coaching to enroll in the ${plan.durationLabel} offline/online batch (Fee: ₹${plan.priceInr}), or activate a complimentary Academic Preview right now.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    gateways.forEach { (label, desc, icon) ->
-                        val isSelected = selectedGateway == label
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) NavyPrimary.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { selectedGateway = label }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                RadioButton(selected = isSelected, onClick = { selectedGateway = label })
-                                Icon(icon, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(20.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                                    Text(desc, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                val msg = Uri.encode("Hello Gmsisuccess, I want to enroll in ${plan.name} (${plan.durationLabel}) on Finzo App.")
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/${CoachingCatalog.SUPPORT_WHATSAPP}?text=$msg"))
+                                )
+                            } catch (_: Exception) {
                             }
-                        }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text("Contact Coaching on WhatsApp", fontWeight = FontWeight.Bold)
                     }
-                    Text(
-                        text = "Test Mode active: Connect live Razorpay / Google Play Billing merchant keys before Play Store launch to collect real payments.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AmberAccent
-                    )
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                val emailIntent = Intent(
+                                    Intent.ACTION_SENDTO,
+                                    Uri.parse("mailto:${CoachingCatalog.SUPPORT_EMAIL}")
+                                ).apply {
+                                    putExtra(Intent.EXTRA_SUBJECT, "Enrollment Request: ${plan.name}")
+                                }
+                                context.startActivity(emailIntent)
+                            } catch (_: Exception) {
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text("Email ${CoachingCatalog.SUPPORT_EMAIL}", fontWeight = FontWeight.Bold)
+                    }
                 }
             },
             confirmButton = {
@@ -824,12 +826,12 @@ private fun SubscriptionPlansView(
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldSecondary),
                     modifier = Modifier.testTag("confirm_payment_button")
                 ) {
-                    Text("Pay ₹${plan.priceInr} & Remove Ads", fontWeight = FontWeight.Bold)
+                    Text("Activate Study Preview", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { checkoutPlan = null }) {
-                    Text("Cancel")
+                    Text("Close")
                 }
             }
         )

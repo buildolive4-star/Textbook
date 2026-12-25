@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.BuildConfig
+import com.example.data.model.CoachingCatalog
 import com.example.data.model.OrderReceipt
 import com.example.data.model.QuizAttempt
 import com.example.ui.theme.AmberAccent
@@ -476,50 +477,98 @@ fun LegalAndInfoDialog(
     type: ProfileInfoDialogType,
     onDismiss: () -> Unit
 ) {
-    val (title, body) = when (type) {
-        ProfileInfoDialogType.PRIVACY_POLICY -> "Privacy Policy" to """
-            Finzo Coaching App respects your privacy and protects your academic data.
+    val context = LocalContext.current
+    val versionLabel = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+    val (title, body, primaryLink) = when (type) {
+        ProfileInfoDialogType.PRIVACY_POLICY -> Triple(
+            "Privacy Policy",
+            """
+            Finzo App (com.aistudio.textbook.kxvqrz) respects your privacy and protects your academic data.
             
-            1. Data We Store: Your Google display name, email, academic preferences, mock test scores, notes, bookmarks, and payment receipts are securely stored in Firebase Cloud Firestore with per-user access control.
-            2. Zero Invasive Permissions: Photo selection uses the zero-permission Android Photo Picker. Calling opens the standard dialer without accessing your call logs.
-            3. Data Deletion: You can permanently delete your Finzo profile and sign out at any time from Profile > Delete Account.
-        """.trimIndent()
-        ProfileInfoDialogType.TERMS -> "Terms & Conditions" to """
-            Welcome to Finzo Coaching Academy.
+            1. Data We Store: Your Google display name, email, student registration details (name, mobile number, address, city, course preferences), mock test scores, notes, and bookmarks are securely stored in Firebase Cloud Firestore with per-user access control.
+            2. Minimal Permissions: Photo selection uses the zero-permission Android Photo Picker. Camera & Microphone are optional and used only if you join a live class.
+            3. Account & Data Deletion: You can permanently delete your Finzo profile and sign out at any time from Profile > Delete Account or via our online deletion page.
+            """.trimIndent(),
+            "Open Online Privacy Policy" to CoachingCatalog.PRIVACY_POLICY_URL
+        )
+        ProfileInfoDialogType.TERMS -> Triple(
+            "Terms & Conditions",
+            """
+            Welcome to Finzo Coaching Academy (Gmsisuccess).
             
-            1. Educational Use: Mock tests, CIA Part 1 & 2 materials, video lectures, and blog guides are provided for personal exam preparation.
-            2. Fair Assessment: Virtual Exam timers and leaderboards are designed to simulate real CIA, CS, CMA, and Board exams.
-            3. Subscriptions: Ad-free plans unlock uninterrupted mock exams, PDF reports, and AI Teacher doubt solving. Receipts are saved in Orders & Invoices.
-        """.trimIndent()
-        ProfileInfoDialogType.ABOUT_US -> "About Finzo — Gmsisuccess" to """
+            1. Educational Use: Mock tests, CIA Part 1 & 2 materials, video lectures, and blog guides are provided strictly for personal exam preparation.
+            2. Account Accuracy: Students are responsible for providing accurate registration details and keeping their Google account secure.
+            3. Institute Access: Coaching batch access and study tracks are managed by authorized Gmsisuccess faculty and administrators.
+            """.trimIndent(),
+            "Open Online Terms & Conditions" to CoachingCatalog.TERMS_URL
+        )
+        ProfileInfoDialogType.ABOUT_US -> Triple(
+            "About Finzo — Gmsisuccess",
+            """
             Finzo — Smart Coaching & Exam Preparation Platform
-            Version: 2.0.0 (Build ${BuildConfig.VERSION_CODE})
+            Version: $versionLabel
             
             Gmsisuccess Center:
             2nd Floor, New Vohra House, Above Kajal Jewellers, Opposite Goregaon Rly Station, Grampanchayat Road, Goregaon West, Mumbai 400104, Maharashtra, India
             Tel: 9773464206 / 9321840722
+            Email: ${CoachingCatalog.SUPPORT_EMAIL}
             
-            Built for CIA Part 1, CIA Part 2, CMA, CS & Board Exam aspirants with Timed Virtual Exams, Topic-Wise Evaluation Reports, PDF Certificates, Embedded YouTube Lectures, Coaching Blog & AI Tutor.
-        """.trimIndent()
-        ProfileInfoDialogType.UPDATE_CHECK -> "You're Up to Date! (v2.0.0)" to """
-            Finzo v2.0.0 is the latest release installed on your device.
+            Built for CIA Part 1, CIA Part 2, CMA, CS & Board Exam aspirants with Timed Virtual Exams, Topic-Wise Evaluation Reports, PDF Certificates, Video Lectures, Coaching Blog & AI Tutor.
+            """.trimIndent(),
+            "Visit Official Legal & Support Page" to CoachingCatalog.APP_WEBSITE_URL
+        )
+        ProfileInfoDialogType.UPDATE_CHECK -> Triple(
+            "App Version ($versionLabel)",
+            """
+            Finzo $versionLabel is installed on your device.
             
-            What's New in v2.0.0:
+            Highlights:
+            • Mandatory Student Registration & Live Admin Directory
             • CIA Part 1 & Part 2 Virtual Exams with Case Study MCQs
-            • Instant Topic-wise & Time Analysis Evaluation Reports
-            • Downloadable PDF Evaluation Report, Certificate & Invoices
-            • In-App YouTube Lecture Player & Coaching Blog
-            • Connect Hub with Google Maps Directions, Call & WhatsApp
-            • Offline Status Indicator & Notification Controls
-        """.trimIndent()
+            • Topic-Wise Evaluation Reports, PDF Certificates & Notes
+            • In-App Video Lectures, Live Classes & Coaching Blog
+            • AI Tutor across 15+ Indian Languages
+            """.trimIndent(),
+            "Check Google Play Store" to "https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID}"
+        )
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(body, style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(primaryLink.second)))
+                        } catch (_: Exception) {
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(primaryLink.first, fontWeight = FontWeight.Bold)
+                }
+                if (type == ProfileInfoDialogType.PRIVACY_POLICY) {
+                    TextButton(
+                        onClick = {
+                            try {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(CoachingCatalog.ACCOUNT_DELETION_URL))
+                                )
+                            } catch (_: Exception) {
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Open Account Deletion Guide →", fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         },
         confirmButton = {
