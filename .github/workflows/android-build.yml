@@ -126,13 +126,13 @@ jobs:
             cp my-upload-key.jks keystore-backup/my-upload-key.jks
             base64 -w 0 my-upload-key.jks > keystore-backup/UPLOAD_KEYSTORE_BASE64.txt
             keytool -list -v -keystore my-upload-key.jks -storepass "$PASS" > keystore-backup/SHA1_AND_SHA256.txt
-            cat > keystore-backup/KEYSTORE_CREDENTIALS.txt <<EOF
-Save these 3 GitHub Secrets before publishing future app updates (v2, v3...):
-- UPLOAD_KEYSTORE_BASE64 = (paste entire contents of UPLOAD_KEYSTORE_BASE64.txt)
-- STORE_PASSWORD = $PASS
-- KEY_PASSWORD = $PASS
-- Key Alias = upload
-EOF
+            {
+              printf '%s\n' 'Save these 3 GitHub Secrets before publishing future app updates (v2, v3...):'
+              printf '%s\n' '- UPLOAD_KEYSTORE_BASE64 = (paste entire contents of UPLOAD_KEYSTORE_BASE64.txt)'
+              printf '%s\n' "- STORE_PASSWORD = $PASS"
+              printf '%s\n' "- KEY_PASSWORD = $PASS"
+              printf '%s\n' '- Key Alias = upload'
+            } > keystore-backup/KEYSTORE_CREDENTIALS.txt
             {
               echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks"
               echo "STORE_PASSWORD=$PASS"
@@ -145,7 +145,7 @@ EOF
       - name: Build Signed Play Store Release AAB
         run: |
           gradle :app:bundleRelease --no-configuration-cache --console=plain
-          jarsigner -verify app/build/outputs/bundle/release/app-release.aab
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | tail -n 5
 
       - name: Build Debug APK
         run: gradle :app:assembleDebug --no-configuration-cache --console=plain
