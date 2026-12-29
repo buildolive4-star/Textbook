@@ -326,7 +326,7 @@ fun HomeDashboardScreen(
                         )
                         IconButton(
                             onClick = onToggleDarkMode,
-                            modifier = Modifier.size(40.dp).testTag("toggle_theme_button")
+                            modifier = Modifier.testTag("toggle_theme_button")
                         ) {
                             Icon(
                                 imageVector = if (isDarkMode) Icons.Filled.LightMode else Icons.Filled.DarkMode,
@@ -337,7 +337,7 @@ fun HomeDashboardScreen(
                         }
                         IconButton(
                             onClick = onOpenNotifications,
-                            modifier = Modifier.size(40.dp).testTag("notifications_button")
+                            modifier = Modifier.testTag("notifications_button")
                         ) {
                             BadgedBox(
                                 badge = {
@@ -423,7 +423,7 @@ fun HomeDashboardScreen(
                         Text(
                             text = "YouTube HD Lectures • Virtual Mock Tests • PDF Reports",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFFDE68A)
+                            color = Color(0xFFBAE6FD)
                         )
                     }
                     Surface(
@@ -698,7 +698,7 @@ fun HomeDashboardScreen(
                                     text = "${continueProgress?.progressPercent ?: 0}% ${strings.completeSuffix}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFFDE68A),
+                                    color = Color(0xFFBAE6FD),
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
@@ -884,7 +884,7 @@ fun HomeDashboardScreen(
                         icon = Icons.Filled.Article,
                         title = "Coaching Blog",
                         subtitle = "CIA, CS, CMA Tips",
-                        gradient = listOf(FinzoCharcoal, Color(0xFF854D0E)),
+                        gradient = listOf(FinzoCharcoal, Color(0xFF0284C7)),
                         onClick = { onOpenBlog(null) },
                         modifier = Modifier
                             .weight(1f)

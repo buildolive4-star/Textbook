@@ -243,7 +243,7 @@ fun BlogScreen(
                                     .fillMaxWidth()
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(FinzoCharcoal, Color(0xFF3A2C06))
+                                            listOf(FinzoCharcoal, Color(0xFF0369A1))
                                         )
                                     )
                                     .padding(horizontal = 16.dp, vertical = 12.dp)

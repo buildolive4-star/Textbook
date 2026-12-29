@@ -120,6 +120,7 @@ import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldSecondary
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.FinzoCharcoal
+import com.example.ui.theme.FinzoEspresso
 import com.example.ui.theme.FinzoYellow
 import com.example.ui.theme.FinzoYellowBright
 import com.example.ui.theme.NavyDark
@@ -342,7 +343,7 @@ fun AdminPanelScreen(
                             text = if (isMainAdmin) "Main Admin • $mainAdminEmail"
                             else "Admin • ${coAdminSession?.coAdminName ?: "Active"}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFFABD02)
+                            color = FinzoYellow
                         )
                     }
                 },
@@ -377,7 +378,7 @@ fun AdminPanelScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.horizontalGradient(listOf(FinzoCharcoal, Color(0xFF2D2309), FinzoCharcoal)))
+                    .background(Brush.horizontalGradient(listOf(FinzoCharcoal, FinzoEspresso, FinzoCharcoal)))
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Row(
@@ -971,7 +972,7 @@ private fun AdminStatChip(label: String, value: String, accent: Color, modifier:
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF28200B),
+        color = FinzoEspresso,
         border = BorderStroke(1.dp, accent.copy(alpha = 0.48f))
     ) {
         Column(

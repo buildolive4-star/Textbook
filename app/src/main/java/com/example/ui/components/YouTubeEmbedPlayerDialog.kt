@@ -211,19 +211,19 @@ fun YouTubeEmbedPlayerDialog(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                             contentDescription = null,
-                            tint = Color(0xFFFABD02),
+                            tint = Color(0xFF38BDF8),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("YouTube App", color = Color(0xFFFABD02), fontWeight = FontWeight.SemiBold)
+                        Text("YouTube App", color = Color(0xFF38BDF8), fontWeight = FontWeight.SemiBold)
                     }
                     if (onShare != null) {
                         Button(
                             onClick = onShare,
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFFFABD02),
-                                contentColor = Color(0xFF171306)
+                                containerColor = Color(0xFF38BDF8),
+                                contentColor = Color(0xFF082F49)
                             ),
                             modifier = Modifier.weight(1f).height(46.dp)
                         ) {
